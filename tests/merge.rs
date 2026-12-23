@@ -170,3 +170,13 @@ fn missing_config_still_denies_the_merge() {
     );
     assert!(stdout.contains("HOME is not set"), "{stdout}");
 }
+
+#[test]
+fn an_access_token_from_the_environment_wins() {
+    let mut home = home("http://127.0.0.1:1");
+    home.config.access_token = Some("env-token".to_owned());
+    let source = StoredSignIn {
+        config: home.config.clone(),
+    };
+    assert_eq!(source.token().unwrap(), "env-token");
+}

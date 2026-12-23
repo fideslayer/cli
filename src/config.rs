@@ -8,6 +8,19 @@ pub const MCP_URL: &str = "https://mcp.fideslayer.com";
 pub const REGISTRY_URL: &str = "https://registry.fideslayer.com";
 /// Shown when the sign-in is missing or expired.
 pub const SIGN_IN_HINT: &str = "run `~/.fideslayer/fideslayer hook install`";
+/// An access token for a session with no browser, used instead of `auth.json`.
+pub const TOKEN_VAR: &str = "FIDESLAYER_ACCESS_TOKEN";
+/// The hint in a Claude Code cloud session, where browser sign-in cannot work.
+const CLOUD_HINT: &str =
+    "set FIDESLAYER_ACCESS_TOKEN in the cloud environment, then start a new session";
+
+/// What to tell the user when there is no usable sign-in.
+pub fn sign_in_hint() -> &'static str {
+    match std::env::var("CLAUDE_CODE_REMOTE") {
+        Ok(value) if value == "true" => CLOUD_HINT,
+        _ => SIGN_IN_HINT,
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -17,6 +30,8 @@ pub struct Config {
     pub claude_dir: PathBuf,
     pub mcp_url: String,
     pub registry_url: String,
+    /// `$FIDESLAYER_ACCESS_TOKEN`, when set.
+    pub access_token: Option<String>,
 }
 
 impl Config {
@@ -31,6 +46,9 @@ impl Config {
             claude_dir,
             mcp_url: MCP_URL.to_owned(),
             registry_url: REGISTRY_URL.to_owned(),
+            access_token: std::env::var(TOKEN_VAR)
+                .ok()
+                .filter(|token| !token.is_empty()),
         })
     }
 

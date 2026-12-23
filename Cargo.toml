@@ -1,6 +1,6 @@
 [package]
 name = "fideslayer"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.90"
 description = "The FidesLayer command line"
@@ -13,11 +13,11 @@ publish = false
 anyhow = "1"
 base64 = "0.23"
 getrandom = "0.3"
-merge-hook = { git = "https://github.com/fideslayer/merge-hook", tag = "v0.3.0" }
+merge-hook = { git = "https://github.com/fideslayer/merge-hook", rev = "2f574fd80b6eefb3632da07fcb3108e88d552e79" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
-ureq = { version = "3", features = ["json"] }
+ureq = { version = "3", features = ["json", "platform-verifier"] }
 url = "2"
 webbrowser = "1"
 

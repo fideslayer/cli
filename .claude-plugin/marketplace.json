@@ -1,0 +1,12 @@
+{
+  "name": "fideslayer",
+  "owner": { "name": "FidesLayer" },
+  "description": "FidesLayer plugins for Claude Code.",
+  "plugins": [
+    {
+      "name": "fideslayer",
+      "source": "./plugin",
+      "description": "Block a pull request merge until FidesLayer approves the commit, and reach FidesLayer over MCP."
+    }
+  ]
+}

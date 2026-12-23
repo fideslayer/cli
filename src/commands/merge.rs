@@ -4,7 +4,7 @@
 use std::process::ExitCode;
 
 use crate::account::token::StoredSignIn;
-use crate::config::{Config, SIGN_IN_HINT};
+use crate::config::{Config, sign_in_hint};
 
 pub fn check(config: &Config) -> ExitCode {
     let tokens = StoredSignIn {
@@ -13,7 +13,7 @@ pub fn check(config: &Config) -> ExitCode {
     let check = merge_hook::Config {
         registry_url: config.registry_url.clone(),
         state_dir: config.state_dir.clone(),
-        sign_in_hint: SIGN_IN_HINT.to_owned(),
+        sign_in_hint: sign_in_hint().to_owned(),
     };
     merge_hook::run(&tokens, &check)
 }
