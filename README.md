@@ -32,6 +32,14 @@ It has two commands for now:
 
 Running `hook install` again is safe. Use it to sign in again.
 
+### Install with Homebrew
+
+Run `brew install fideslayer/tap/fideslayer`.
+
+Then run `fideslayer hook install`, as in the steps above.
+
+The formula supports macOS (Apple silicon and Intel) and Linux x86_64.
+
 ### Verify a download
 
 Each release binary has a build provenance attestation. GitHub-hosted runners
