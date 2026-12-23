@@ -32,6 +32,52 @@ It has two commands for now:
 
 Running `hook install` again is safe. Use it to sign in again.
 
+### Install with the script
+
+One command downloads the binary for your machine, checks it, and installs it to
+`~/.local/bin/fideslayer`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/fideslayer/cli/main/install.sh | sh
+```
+
+Then run `fideslayer hook install`. The script supports macOS (Apple silicon and
+Intel) and Linux (x86_64). It is `install.sh` in this repository.
+
+#### Download and verify by hand
+
+Use these steps for each platform. Replace `<target>` with one of these:
+`aarch64-apple-darwin` (Apple silicon), `x86_64-apple-darwin` (Intel Mac) or
+`x86_64-unknown-linux-gnu` (Linux).
+
+1. Download the binary and its checksum from the latest release:
+
+   ```sh
+   curl -fsSLO https://github.com/fideslayer/cli/releases/latest/download/fideslayer-<target>
+   curl -fsSLO https://github.com/fideslayer/cli/releases/latest/download/fideslayer-<target>.sha256
+   ```
+
+2. Check the checksum. The output must say `OK`.
+
+   ```sh
+   shasum -a 256 -c fideslayer-<target>.sha256    # macOS
+   sha256sum -c fideslayer-<target>.sha256        # Linux
+   ```
+
+3. Verify the build provenance with the GitHub CLI, `gh`:
+
+   ```sh
+   gh attestation verify fideslayer-<target> --repo fideslayer/cli
+   ```
+
+4. Install the binary, then run the hook install:
+
+   ```sh
+   chmod +x fideslayer-<target>
+   mkdir -p ~/.local/bin && mv fideslayer-<target> ~/.local/bin/fideslayer
+   fideslayer hook install
+   ```
+
 ### Verify a download
 
 Each release binary has a build provenance attestation. GitHub-hosted runners
