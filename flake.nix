@@ -14,6 +14,10 @@
           pname = "fideslayer";
           version = "0.1.1";
           src = ./.;
+          # aws-lc-sys (through ureq's TLS stack) builds AWS-LC from source here.
+          # The nixpkgs cargo setup hook exports AWS_LC_SYS_USE_SYSTEM=1, so set it again before the build.
+          preBuild = "export AWS_LC_SYS_USE_SYSTEM=0";
+          nativeBuildInputs = [ pkgs.cmake ];
           cargoLock = {
             lockFile = ./Cargo.lock;
             # Fetches the git dependencies pinned in Cargo.lock. No hash needed.

@@ -34,6 +34,5 @@ jobs:
           fi
           # Later steps run in new shells. Put nix on their PATH.
           echo "/nix/var/nix/profiles/default/bin" >> "$GITHUB_PATH"
-      - run: nix --extra-experimental-features 'nix-command flakes' flake lock
       - run: nix --extra-experimental-features 'nix-command flakes' build .#default
       - run: nix --extra-experimental-features 'nix-command flakes' run .#default -- --help
