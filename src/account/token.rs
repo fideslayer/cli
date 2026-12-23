@@ -39,12 +39,28 @@ pub fn save(config: &Config, session: &Session) -> Result<()> {
 /// Return a usable access token, refreshing it when it expires within a minute.
 /// The token is never printed.
 pub fn access_token(config: &Config) -> Result<String> {
-    let mut session = load(config)
-        .filter(|s| !s.access_token.is_empty())
-        .ok_or_else(|| anyhow!("signed out, {SIGN_IN_HINT}"))?;
+    let session = current(config)?;
     if session.expires_at > now() + 60.0 {
         return Ok(session.access_token);
     }
+    // Parallel hooks must not refresh at once: the refresh token may rotate.
+    let lock = std::fs::File::create(config.state_dir.join("auth.json.lock"))?;
+    lock.lock()?;
+    // Another process may have refreshed while this one waited for the lock.
+    let session = current(config)?;
+    if session.expires_at > now() + 60.0 {
+        return Ok(session.access_token);
+    }
+    refresh(config, session)
+}
+
+fn current(config: &Config) -> Result<Session> {
+    load(config)
+        .filter(|s| !s.access_token.is_empty())
+        .ok_or_else(|| anyhow!("signed out, {SIGN_IN_HINT}"))
+}
+
+fn refresh(config: &Config, mut session: Session) -> Result<String> {
     if session.refresh_token.is_empty() {
         bail!("sign-in expired, {SIGN_IN_HINT}");
     }

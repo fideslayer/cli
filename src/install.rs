@@ -25,7 +25,12 @@ pub fn install(config: &Config, exe: &Path) -> Result<PathBuf> {
             .recursive(true)
             .mode(0o700)
             .create(&config.state_dir)?;
-        fs::copy(exe, &dst)?;
+        // Rename over the target: an overwrite in place keeps the old signature on macOS.
+        let tmp = config
+            .state_dir
+            .join(format!("fideslayer.{}.tmp", std::process::id()));
+        fs::copy(exe, &tmp)?;
+        fs::rename(&tmp, &dst)?;
     }
     fs::set_permissions(&dst, fs::Permissions::from_mode(0o755))?;
 
@@ -37,7 +42,7 @@ pub fn install(config: &Config, exe: &Path) -> Result<PathBuf> {
     });
     let mut pre = without_ours(pre_tool_use(&settings)?);
     pre.push(entry);
-    set_pre_tool_use(&mut settings, pre);
+    set_pre_tool_use(&mut settings, pre)?;
     store::save_json(&path, &Value::Object(settings), store::file_mode(&path))?;
     Ok(path)
 }
@@ -56,7 +61,7 @@ pub fn uninstall(config: &Config) -> Result<Option<PathBuf>> {
         .is_some()
     {
         let pre = without_ours(pre_tool_use(&settings)?);
-        set_pre_tool_use(&mut settings, pre);
+        set_pre_tool_use(&mut settings, pre)?;
     }
     store::save_json(&path, &Value::Object(settings), store::file_mode(&path))?;
     Ok(Some(path))
@@ -70,11 +75,13 @@ fn pre_tool_use(settings: &Map<String, Value>) -> Result<Vec<Value>> {
     }
 }
 
-fn set_pre_tool_use(settings: &mut Map<String, Value>, pre: Vec<Value>) {
+fn set_pre_tool_use(settings: &mut Map<String, Value>, pre: Vec<Value>) -> Result<()> {
     let hooks = settings.entry("hooks").or_insert_with(|| json!({}));
-    if let Some(map) = hooks.as_object_mut() {
-        map.insert("PreToolUse".to_owned(), Value::Array(pre));
-    }
+    let Some(map) = hooks.as_object_mut() else {
+        bail!("hooks in settings.json is not an object; fix it, then try again");
+    };
+    map.insert("PreToolUse".to_owned(), Value::Array(pre));
+    Ok(())
 }
 
 /// Our commands: the current binary (`.../.fideslayer/fideslayer merge check`),

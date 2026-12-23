@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 use fideslayer::commands::{hook, merge};
 use fideslayer::config::Config;
+use serde_json::json;
 
 const USAGE: &str = "usage: fideslayer hook install\n       fideslayer merge check\n";
 
@@ -16,6 +17,17 @@ fn main() -> ExitCode {
     }
     let config = match Config::from_env() {
         Ok(config) => config,
+        // The hook must never fail open: a broken setup blocks the merge.
+        Err(err) if words == ["merge", "check"] => {
+            let reason = format!("fideslayer: {err:#}");
+            let decision = json!({ "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": reason,
+            }});
+            println!("{decision}");
+            return ExitCode::SUCCESS;
+        }
         Err(err) => {
             eprintln!("fideslayer: {err:#}");
             return ExitCode::from(1);

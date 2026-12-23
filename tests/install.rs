@@ -163,3 +163,14 @@ fn uninstall_without_settings_does_nothing() {
     let home = home("http://127.0.0.1:1");
     assert!(install::uninstall(&home.config).unwrap().is_none());
 }
+
+#[test]
+fn hooks_that_are_not_an_object_are_refused_and_not_overwritten() {
+    let home = home("http://127.0.0.1:1");
+    let before = json!({ "hooks": ["not", "an", "object"] });
+    write_settings(&home, &before);
+    assert!(install::install(&home.config, &fake_binary(&home)).is_err());
+    let after: Value =
+        serde_json::from_str(&fs::read_to_string(home.config.settings_path()).unwrap()).unwrap();
+    assert_eq!(after, before);
+}

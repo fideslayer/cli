@@ -109,3 +109,64 @@ fn signed_out_tracked_repository_blocks_the_merge() {
     assert!(stdout.contains("\"deny\""), "{stdout}");
     assert!(stdout.contains("signed out"), "{stdout}");
 }
+
+#[test]
+fn refresh_waits_for_the_lock_and_reuses_a_newer_sign_in() {
+    use fideslayer::account::token::access_token;
+    use std::sync::Arc;
+
+    let fake = serve(Arc::new(|req: &Req| {
+        if req.path == "/token" {
+            (
+                200,
+                json!({ "access_token": "from-server", "expires_in": 3600 }),
+            )
+        } else {
+            (404, json!({}))
+        }
+    }));
+    let home = home(&fake.url);
+    let auth = home.config.auth_path();
+    let expired = json!({ "client_id": "cid", "token_endpoint": format!("{}/token", fake.url),
+                          "access_token": "old", "refresh_token": "rt", "expires_at": 1.0 });
+    fideslayer::store::save_json(&auth, &expired, 0o600).unwrap();
+
+    // Hold the lock as another hook process would, then start a refresh.
+    let lock = std::fs::File::create(home.config.state_dir.join("auth.json.lock")).unwrap();
+    lock.lock().unwrap();
+    let config = home.config.clone();
+    let worker = std::thread::spawn(move || access_token(&config));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+
+    // The other process finishes its refresh, then releases the lock.
+    let newer = json!({ "client_id": "cid", "token_endpoint": format!("{}/token", fake.url),
+                        "access_token": "newer", "refresh_token": "rt",
+                        "expires_at": fideslayer::account::token::now() + 3600.0 });
+    fideslayer::store::save_json(&auth, &newer, 0o600).unwrap();
+    drop(lock);
+
+    assert_eq!(worker.join().unwrap().unwrap(), "newer");
+    assert!(fake.requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn missing_config_still_denies_the_merge() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_fideslayer"))
+        .args(["merge", "check"])
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"{}").unwrap();
+    let out = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("\"permissionDecision\":\"deny\""),
+        "{stdout}"
+    );
+    assert!(stdout.contains("HOME is not set"), "{stdout}");
+}

@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::account::token::{self, Session};
-use crate::config::Config;
+use crate::config::{Config, SIGN_IN_HINT};
 use crate::http;
 
 const CALLBACK_WAIT: Duration = Duration::from_secs(300);
@@ -78,11 +78,11 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<()> {
         bail!("sign-in was refused ({error})");
     }
     if params.get("state") != Some(&state) {
-        bail!("sign-in state did not match, run login again");
+        bail!("sign-in state did not match, {SIGN_IN_HINT}");
     }
     let code = params
         .get("code")
-        .ok_or_else(|| anyhow!("sign-in timed out"))?;
+        .ok_or_else(|| anyhow!("sign-in returned no authorization code, {SIGN_IN_HINT}"))?;
 
     let exchange = http::post_form(
         &token_endpoint,

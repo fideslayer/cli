@@ -23,6 +23,8 @@ pub fn file_mode(path: &Path) -> u32 {
 
 /// Write `value` to `path` atomically with `mode`. Creates the folder as `0700`.
 pub fn save_json(path: &Path, value: &Value, mode: u32) -> Result<()> {
+    // A symlink keeps pointing at its target: write the target, not the link.
+    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let dir = path.parent().context("path has no folder")?;
     DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     let name = path.file_name().context("path has no file name")?;
