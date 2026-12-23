@@ -172,7 +172,12 @@ fn missing_config_still_denies_the_merge() {
         stdout.contains("\"permissionDecision\":\"deny\""),
         "{stdout}"
     );
-    assert!(stdout.contains("HOME is not set"), "{stdout}");
+    // `Config::from_env` reads USERPROFILE on Windows and HOME elsewhere.
+    let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    assert!(
+        stdout.contains(&format!("{home_var} is not set")),
+        "{stdout}"
+    );
 }
 
 #[test]
