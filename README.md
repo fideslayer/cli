@@ -37,6 +37,7 @@ Running `hook install` again is safe. Use it to sign in again.
 Run `brew install fideslayer/tap/fideslayer`.
 
 Then run `fideslayer hook install`, as in the steps above.
+Run it again after each `brew upgrade`. The hook runs its own copy of the binary.
 
 The formula supports macOS (Apple silicon and Intel) and Linux x86_64.
 
