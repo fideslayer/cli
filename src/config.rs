@@ -7,7 +7,8 @@ use anyhow::{Context, Result};
 pub const MCP_URL: &str = "https://mcp.fideslayer.com";
 pub const REGISTRY_URL: &str = "https://registry.fideslayer.com";
 /// Shown when the sign-in is missing or expired.
-pub const SIGN_IN_HINT: &str = "run `~/.fideslayer/fideslayer hook install`";
+pub const SIGN_IN_HINT: &str =
+    "run `~/.fideslayer/fideslayer hook install`, and turn the FidesLayer plugin off if it is on";
 /// An access token for a session with no browser, used instead of `auth.json`.
 pub const TOKEN_VAR: &str = "FIDESLAYER_ACCESS_TOKEN";
 /// The hint in a Claude Code cloud session, where browser sign-in cannot work.

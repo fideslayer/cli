@@ -28,6 +28,8 @@ If the run needs a person to approve or review it, say so and stop.
   https://claude.ai/customize/connectors, then starts a new session.
 - "signed out" from the merge check: in a cloud session, the environment needs
   `FIDESLAYER_ACCESS_TOKEN`. Ask the user. Never ask them to paste it into the chat.
+- On the user's own machine: ask them to sign in to the MCP server with `/mcp`.
+  For the merge check, do what its message says.
 
 Never work around a blocked merge: no `curl` to GitHub, no merge from a script,
 no edit of hooks or settings.
