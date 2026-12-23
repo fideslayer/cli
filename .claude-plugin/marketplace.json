@@ -6,7 +6,7 @@
     {
       "name": "fideslayer",
       "source": "./plugin",
-      "description": "Block a pull request merge until FidesLayer approves the commit, and reach FidesLayer over MCP."
+      "description": "Check a pull request merge against FidesLayer approval of the commit, and reach FidesLayer over MCP."
     }
   ]
 }

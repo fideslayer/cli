@@ -66,6 +66,11 @@ claude plugin marketplace add fideslayer/cli
 claude plugin install fideslayer@fideslayer
 ```
 
+The check needs a sign-in: set `FIDESLAYER_ACCESS_TOKEN`, or use `hook install`
+in place of the plugin. Do not use both, or every merge is checked twice.
+
+Until the v0.2.0 release exists, the plugin blocks every merge command.
+
 For cloud sessions:
 
 1. Turn on the plugin for your claude.ai account or organization at

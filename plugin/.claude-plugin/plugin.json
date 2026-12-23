@@ -1,7 +1,7 @@
 {
   "name": "fideslayer",
   "version": "0.2.0",
-  "description": "Block a pull request merge until FidesLayer approves the commit, and reach FidesLayer over MCP.",
+  "description": "Check a pull request merge against FidesLayer approval of the commit, and reach FidesLayer over MCP.",
   "author": { "name": "FidesLayer" },
   "homepage": "https://fideslayer.com",
   "repository": "https://github.com/fideslayer/cli"

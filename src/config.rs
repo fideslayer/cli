@@ -59,7 +59,7 @@ impl Config {
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".claude"));
         let access_token = match std::env::var(TOKEN_VAR) {
-            Ok(token) => Some(token).filter(|token| !token.is_empty()),
+            Ok(token) => Some(token.trim().to_owned()).filter(|token| !token.is_empty()),
             Err(std::env::VarError::NotPresent) => None,
             // The error holds the value, so it is dropped: the token is a secret.
             Err(std::env::VarError::NotUnicode(_)) => return Err(TokenNotText.into()),

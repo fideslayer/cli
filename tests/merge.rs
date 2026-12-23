@@ -161,7 +161,8 @@ fn missing_config_still_denies_the_merge() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(b"{}").unwrap();
+    // The check can deny and exit before it reads, which breaks the pipe.
+    let _ = child.stdin.take().unwrap().write_all(b"{}");
     let out = child.wait_with_output().unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(

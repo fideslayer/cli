@@ -30,10 +30,10 @@ if [ "$mode" != install ]; then
   # the tool call is searched: the working folder's name is no command.
   call=${input#*'"tool_input"'}
   case $input in
-    *'"tool_name":"mcp__'*) ;;
+    *'"tool_name":"mcp__'* | *'"tool_name": "mcp__'*) ;;
     *)
       case $call in
-        *gh*[Mm]erge* | *[Mm]erge*gh* | *auto_merge*) ;;
+        *gh*[Mm]erge* | *[Mm]erge*gh* | *[Mm]erge*.sh* | *auto_merge*) ;;
         *) exit 0 ;;
       esac
       ;;
@@ -42,7 +42,7 @@ fi
 
 # Only Bash and the MCP merges are read by the check. A Monitor call runs a
 # shell command too, so it is checked as a Bash call.
-input=$(printf '%s' "$input" | sed 's/"tool_name" *: *"Monitor"/"tool_name":"Bash"/')
+input=$(printf '%s' "$input" | sed 's/"tool_name" *: *"Monitor"/"tool_name":"Bash"/') || deny "cannot read the tool call (FL-PLUGIN-INPUT)"
 
 [ -n "${HOME:-}" ] || deny "HOME is not set (FL-PLUGIN-HOME)"
 state="$HOME/.fideslayer"
@@ -57,13 +57,13 @@ fetch() {
   esac
   asset="fideslayer-$target"
   dir=${bin%/*}
-  why=$(mkdir -p "$dir" 2>&1) || deny "cannot create the folder for the binary: $why (FL-PLUGIN-FOLDER)"
+  why=$(umask 077 && mkdir -p "$dir" 2>&1) || deny "cannot create the folder for the binary: $why (FL-PLUGIN-FOLDER)"
   tmp=$(mktemp -d "$dir/get.XXXXXX" 2>&1) || deny "cannot create a temporary folder: $tmp (FL-PLUGIN-FOLDER)"
   trap 'rm -rf "$tmp"' EXIT
   for file in "$asset" "$asset.sha256"; do
     why=$(curl -fsSL --max-time 60 -o "$tmp/$file" "$releases/$version/$file" 2>&1) ||
       case $why in
-        *404*) deny "the fideslayer $version release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)" ;;
+        *"error: 404"* | *"(22) 404"*) deny "the fideslayer $version release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)" ;;
         *) deny "cannot get the fideslayer $version binary: $why. In a cloud session, allow github.com and release-assets.githubusercontent.com (FL-PLUGIN-DOWNLOAD)" ;;
       esac
   done
