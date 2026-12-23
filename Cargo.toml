@@ -13,7 +13,7 @@ publish = false
 anyhow = "1"
 base64 = "0.23"
 getrandom = "0.3"
-merge-hook = { git = "https://github.com/fideslayer/merge-hook", rev = "3a8c3af108989f7a285ba5f5f0bdeac3be23ff9a" }
+merge-hook = { git = "https://github.com/fideslayer/merge-hook", rev = "18bc27d6884c9f9c93446638785254666b56d51e" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
