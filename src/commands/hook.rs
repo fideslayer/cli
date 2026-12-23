@@ -26,5 +26,8 @@ pub fn sign_in(config: &Config) -> Result<()> {
         "Signed in. Tokens are stored in {}.",
         config.auth_path().display()
     );
+    if config.access_token.is_some() {
+        println!("FIDESLAYER_ACCESS_TOKEN is set and is used instead of this sign-in.");
+    }
     Ok(())
 }

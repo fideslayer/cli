@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Config, SIGN_IN_HINT};
+use crate::config::{Config, sign_in_hint};
 use crate::http;
 use crate::store;
 
@@ -39,6 +39,9 @@ pub fn save(config: &Config, session: &Session) -> Result<()> {
 /// Return a usable access token, refreshing it when it expires within a minute.
 /// The token is never printed.
 pub fn access_token(config: &Config) -> Result<String> {
+    if let Some(token) = &config.access_token {
+        return Ok(token.clone());
+    }
     let session = current(config)?;
     if session.expires_at > now() + 60.0 {
         return Ok(session.access_token);
@@ -57,12 +60,12 @@ pub fn access_token(config: &Config) -> Result<String> {
 fn current(config: &Config) -> Result<Session> {
     load(config)
         .filter(|s| !s.access_token.is_empty())
-        .ok_or_else(|| anyhow!("signed out, {SIGN_IN_HINT}"))
+        .ok_or_else(|| anyhow!("signed out, {}", sign_in_hint()))
 }
 
 fn refresh(config: &Config, mut session: Session) -> Result<String> {
     if session.refresh_token.is_empty() {
-        bail!("sign-in expired, {SIGN_IN_HINT}");
+        bail!("sign-in expired, {}", sign_in_hint());
     }
     let reply = http::post_form(
         &session.token_endpoint,
@@ -75,7 +78,7 @@ fn refresh(config: &Config, mut session: Session) -> Result<String> {
     let access = reply.body.get("access_token").and_then(|v| v.as_str());
     let access = match (reply.status, access) {
         (200, Some(token)) => token.to_owned(),
-        _ => bail!("sign-in expired, {SIGN_IN_HINT}"),
+        _ => bail!("sign-in expired, {}", sign_in_hint()),
     };
     if let Some(refresh) = reply.body.get("refresh_token").and_then(|v| v.as_str()) {
         session.refresh_token = refresh.to_owned();

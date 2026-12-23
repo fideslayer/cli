@@ -24,7 +24,7 @@ It has two commands for now:
 
 - Copies the binary to `~/.fideslayer/fideslayer`.
 - Adds one `PreToolUse` entry to Claude Code's `settings.json` for the matcher
-  `Bash|mcp__.*merge_pull_request`. It runs `~/.fideslayer/fideslayer merge check`.
+  `Bash|mcp__.*(merge_pull_request|enable_pr_auto_merge)`. It runs `~/.fideslayer/fideslayer merge check`.
   Other settings, and the file mode of `settings.json`, are kept. An older
   merge-hook entry is replaced.
 - Starts sign-in in the browser. Tokens are stored in `~/.fideslayer/auth.json`
@@ -51,6 +51,50 @@ to find each pull request. If `gh` is missing, the hook says to install it. If
 
 Build from source with `cargo build --release`. The binary is
 `target/release/fideslayer`.
+
+## Claude Code plugin, for cloud sessions too
+
+This repository is also a plugin marketplace. The plugin in `plugin/` holds the
+merge check, the FidesLayer MCP server and a skill that says how to get a pull
+request approved. Use it in Claude Code on the web, where `hook install` cannot
+work: each session starts from an empty container and has no browser.
+
+On your machine:
+
+```sh
+claude plugin marketplace add fideslayer/cli
+claude plugin install fideslayer@fideslayer
+```
+
+The check needs a sign-in: set `FIDESLAYER_ACCESS_TOKEN`, or use `hook install`
+in place of the plugin. Do not use both, or every merge is checked twice.
+
+Until the v0.2.0 release exists, the plugin blocks every merge command.
+
+For cloud sessions:
+
+1. Turn on the plugin for your claude.ai account or organization at
+   https://claude.ai/customize/plugins. A repository's `.claude/settings.json`
+   does not install it in a cloud session.
+2. Add `https://mcp.fideslayer.com/mcp` as a connector at
+   https://claude.ai/customize/connectors and sign in there.
+3. Give the merge check a token: set `FIDESLAYER_ACCESS_TOKEN` in the cloud
+   environment. The check does not refresh it, so replace it when it expires.
+   Environment variables are stored as plain text. You can instead save the
+   token as a network secret for `registry.fideslayer.com` and set the variable
+   to any placeholder.
+4. Start a new session.
+
+Without a token that works, the check cannot ask FidesLayer. That includes an
+expired token, a session without `gh`, and a network that does not allow
+`registry.fideslayer.com`. A cloud session has no record of tracked
+repositories, so it then allows the merge and shows a warning. Make
+`FidesLayer / validation` a required check to enforce approval.
+
+At session start, and again on a merge command if that failed, the plugin
+downloads this repository's release binary and checks it against the release
+checksum. The download needs `github.com` and
+`release-assets.githubusercontent.com`.
 
 ## What the hook checks
 

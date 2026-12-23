@@ -1,0 +1,90 @@
+#!/bin/sh
+# The plugin's hooks: get the released `fideslayer` binary once, then let
+# `fideslayer merge check` decide. A cloud session starts from an empty
+# container, so `fideslayer hook install` cannot be used there.
+# `merge-check.sh install` runs at session start and only gets the binary.
+set -u
+
+version=v0.2.0
+releases=https://github.com/fideslayer/cli/releases/download
+mode=${1:-check}
+input=
+run=$(date -u +%Y%m%dT%H%M%SZ)-$$
+
+# Block the merge: a check that cannot run must not pass. At session start
+# there is nothing to block, so only say it. Quotes, backslashes and line
+# breaks are removed, so the text needs no JSON escaping.
+deny() {
+  why=$(printf '%s' "$1 [run $run]" | tr '\n\t' '  ' | tr -d '"\\')
+  if [ "$mode" = install ]; then
+    printf 'FidesLayer: %s\n' "$why" >&2
+    exit 1
+  fi
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"FidesLayer: %s"}}\n' "$why"
+  exit 0
+}
+
+if [ "$mode" != install ]; then
+  input=$(cat)
+  # Most tool calls merge nothing. They need no binary and no download. Only
+  # the tool call is searched: the working folder's name is no command.
+  call=${input#*'"tool_input"'}
+  case $input in
+    *'"tool_name":"mcp__'* | *'"tool_name": "mcp__'*) ;;
+    *)
+      case $call in
+        *gh*[Mm]erge* | *[Mm]erge*gh* | *[Mm]erge*.sh* | *auto_merge*) ;;
+        *) exit 0 ;;
+      esac
+      ;;
+  esac
+fi
+
+[ -n "${HOME:-}" ] || deny "HOME is not set (FL-PLUGIN-HOME)"
+state="$HOME/.fideslayer"
+bin="$state/plugin/$version/fideslayer"
+
+fetch() {
+  case $(uname -s)-$(uname -m) in
+    Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
+    Darwin-arm64) target=aarch64-apple-darwin ;;
+    Darwin-x86_64) target=x86_64-apple-darwin ;;
+    *) deny "there is no fideslayer binary for this machine (FL-PLUGIN-MACHINE)" ;;
+  esac
+  asset="fideslayer-$target"
+  dir=${bin%/*}
+  why=$(umask 077 && mkdir -p "$dir" 2>&1) || deny "cannot create the folder for the binary: $why (FL-PLUGIN-FOLDER)"
+  tmp=$(mktemp -d "$dir/get.XXXXXX" 2>&1) || deny "cannot create a temporary folder: $tmp (FL-PLUGIN-FOLDER)"
+  trap 'rm -rf "$tmp"' EXIT
+  for file in "$asset" "$asset.sha256"; do
+    why=$(curl -fsSL --max-time 60 -o "$tmp/$file" "$releases/$version/$file" 2>&1) ||
+      case $why in
+        *"error: 404"* | *"(22) 404"*) deny "the fideslayer $version release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)" ;;
+        *) deny "cannot get the fideslayer $version binary: $why. In a cloud session, allow github.com and release-assets.githubusercontent.com (FL-PLUGIN-DOWNLOAD)" ;;
+      esac
+  done
+  if command -v sha256sum >/dev/null 2>&1; then
+    (cd "$tmp" && sha256sum -c "$asset.sha256" >/dev/null 2>&1) || deny "the downloaded binary does not match its checksum (FL-PLUGIN-CHECKSUM)"
+  else
+    (cd "$tmp" && shasum -a 256 -c "$asset.sha256" >/dev/null 2>&1) || deny "the downloaded binary does not match its checksum (FL-PLUGIN-CHECKSUM)"
+  fi
+  why=$({ chmod 755 "$tmp/$asset" && mv "$tmp/$asset" "$bin"; } 2>&1) || deny "cannot install the binary: $why (FL-PLUGIN-INSTALL)"
+}
+
+[ -x "$bin" ] || fetch
+
+# Scripts that merge without naming gh in the command (a Rein program's merge
+# script) call ~/.fideslayer/fideslayer. Never replace a `hook install` copy.
+if [ -L "$state/fideslayer" ] || [ ! -e "$state/fideslayer" ]; then
+  why=$(ln -sfn "$bin" "$state/fideslayer" 2>&1) || deny "cannot link ~/.fideslayer/fideslayer: $why (FL-PLUGIN-LINK)"
+fi
+
+[ "$mode" = install ] && exit 0
+
+printf '%s' "$input" | "$bin" merge check
+status=$?
+# 2 blocks. Any other failure of the check must block too.
+[ "$status" -eq 0 ] || {
+  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked (FL-PLUGIN-CHECK) [run %s]\n' "$status" "$run" >&2
+  exit 2
+}
