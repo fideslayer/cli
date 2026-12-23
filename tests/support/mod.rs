@@ -103,6 +103,7 @@ pub fn home(base: &str) -> Home {
         claude_dir: dir.path().join(".claude"),
         mcp_url: base.to_owned(),
         registry_url: base.to_owned(),
+        access_token: None,
     };
     Home { dir, config }
 }
