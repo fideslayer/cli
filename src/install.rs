@@ -2,6 +2,7 @@
 //! Only the hook entry this tool owns is added or removed.
 
 use std::fs::{self, DirBuilder};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -21,30 +22,64 @@ const MATCHER: &str = "Bash|Monitor|mcp__.*(merge_pull_request|enable_pr_auto_me
 pub fn install(config: &Config, exe: &Path) -> Result<PathBuf> {
     let dst = config.binary_path();
     if fs::canonicalize(exe).ok() != fs::canonicalize(&dst).ok() {
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&config.state_dir)?;
-        // Rename over the target: an overwrite in place keeps the old signature on macOS.
+        let mut dir_builder = DirBuilder::new();
+        dir_builder.recursive(true);
+        #[cfg(unix)]
+        dir_builder.mode(0o700);
+        dir_builder.create(&config.state_dir)?;
         let tmp = config
             .state_dir
             .join(format!("fideslayer.{}.tmp", std::process::id()));
         fs::copy(exe, &tmp)?;
-        fs::rename(&tmp, &dst)?;
+        replace_binary(&tmp, &dst)?;
     }
+    #[cfg(unix)]
     fs::set_permissions(&dst, fs::Permissions::from_mode(0o755))?;
 
     let path = config.settings_path();
     let mut settings = store::read_settings(&path)?;
     let entry = json!({
         "matcher": MATCHER,
-        "hooks": [{ "type": "command", "command": format!("\"{}\" {HOOK_ARGS}", dst.display()) }],
+        "hooks": [{ "type": "command", "command": format!("\"{}\" {HOOK_ARGS}", hook_path(&dst)) }],
     });
     let mut pre = without_ours(pre_tool_use(&settings)?);
     pre.push(entry);
     set_pre_tool_use(&mut settings, pre)?;
     store::save_json(&path, &Value::Object(settings), store::file_mode(&path))?;
     Ok(path)
+}
+
+/// Put `tmp` at `dst`. Unix renames over the target. Windows cannot overwrite or
+/// delete a running `.exe`, but it can rename one, so the old file moves aside first.
+fn replace_binary(tmp: &Path, dst: &Path) -> Result<()> {
+    if !cfg!(windows) {
+        // Rename over the target: an overwrite in place keeps the old signature on macOS.
+        fs::rename(tmp, dst)?;
+        return Ok(());
+    }
+    let mut old = dst.as_os_str().to_owned();
+    old.push(".old");
+    let old = PathBuf::from(old);
+    let _ = fs::remove_file(&old);
+    if dst.exists() {
+        fs::rename(dst, &old)?;
+    }
+    if let Err(err) = fs::rename(tmp, dst) {
+        let _ = fs::rename(&old, dst);
+        return Err(err.into());
+    }
+    let _ = fs::remove_file(&old);
+    Ok(())
+}
+
+/// The binary path as the hook command writes it. Windows uses forward slashes.
+fn hook_path(path: &Path) -> String {
+    let text = path.display().to_string();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text
+    }
 }
 
 /// Remove only this tool's hook entries. Returns the settings file, or `None`
@@ -90,7 +125,11 @@ fn is_ours(hook: &Value) -> bool {
     hook.get("command")
         .and_then(Value::as_str)
         .is_some_and(|c| {
-            c.contains("fideslayer/merge-hook") || c.contains(&format!("fideslayer\" {HOOK_ARGS}"))
+            c.contains("fideslayer/merge-hook")
+                || c.contains(&format!(
+                    "fideslayer{}\" {HOOK_ARGS}",
+                    std::env::consts::EXE_SUFFIX
+                ))
         })
 }
 

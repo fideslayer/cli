@@ -61,7 +61,9 @@ fn sign_in_hint_is_never_empty() {
 
 /// The real binary, a fake `gh` on PATH and no sign-in: a tracked repository's
 /// merge must still be blocked. The HOME is a temp folder; nothing is sent.
+/// The fake `gh` is a shell script, so this test runs on Unix only. Known gap on Windows.
 #[test]
+#[cfg(unix)]
 fn signed_out_tracked_repository_blocks_the_merge() {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -92,6 +94,7 @@ fn signed_out_tracked_repository_blocks_the_merge() {
         .args(["merge", "check"])
         .env_clear()
         .env("HOME", dir.path())
+        .env("USERPROFILE", dir.path())
         .env("PATH", &bin)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -169,7 +172,12 @@ fn missing_config_still_denies_the_merge() {
         stdout.contains("\"permissionDecision\":\"deny\""),
         "{stdout}"
     );
-    assert!(stdout.contains("HOME is not set"), "{stdout}");
+    // `Config::from_env` reads USERPROFILE on Windows and HOME elsewhere.
+    let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    assert!(
+        stdout.contains(&format!("{home_var} is not set")),
+        "{stdout}"
+    );
 }
 
 #[test]
