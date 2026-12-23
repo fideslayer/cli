@@ -11,6 +11,10 @@ const USAGE: &str = "usage: fideslayer hook install\n       fideslayer merge che
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    if matches!(words.as_slice(), ["--help"] | ["-h"]) {
+        print!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
     if !matches!(words.as_slice(), ["hook", "install"] | ["merge", "check"]) {
         eprint!("{USAGE}");
         return ExitCode::from(2);

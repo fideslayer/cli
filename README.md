@@ -125,6 +125,16 @@ to find each pull request. If `gh` is missing, the hook says to install it. If
 Build from source with `cargo build --release`. The binary is
 `target/release/fideslayer`.
 
+### Nix
+
+Install the CLI from source with Nix on macOS or Linux. Nix needs flakes
+enabled. Pass the flag on each command, or set it in `nix.conf`.
+
+```sh
+nix --extra-experimental-features 'nix-command flakes' run github:fideslayer/cli -- --help
+nix --extra-experimental-features 'nix-command flakes' profile install github:fideslayer/cli
+```
+
 ## Claude Code plugin, for cloud sessions too
 
 This repository is also a plugin marketplace. The plugin in `plugin/` holds the
