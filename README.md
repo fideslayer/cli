@@ -52,6 +52,15 @@ to find each pull request. If `gh` is missing, the hook says to install it. If
 Build from source with `cargo build --release`. The binary is
 `target/release/fideslayer`.
 
+### Nix
+
+Install the CLI from source with Nix on macOS or Linux.
+
+```sh
+nix run github:fideslayer/cli -- --help
+nix profile install github:fideslayer/cli
+```
+
 ## What the hook checks
 
 The hook looks at each Bash command and each MCP tool call before Claude Code
