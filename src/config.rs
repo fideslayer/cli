@@ -54,7 +54,10 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Self> {
-        let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
+        let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let home = PathBuf::from(
+            std::env::var_os(home_var).with_context(|| format!("{home_var} is not set"))?,
+        );
         let claude_dir = std::env::var_os("CLAUDE_CONFIG_DIR")
             .filter(|dir| !dir.is_empty())
             .map(PathBuf::from)
@@ -75,7 +78,8 @@ impl Config {
     }
 
     pub fn binary_path(&self) -> PathBuf {
-        self.state_dir.join("fideslayer")
+        self.state_dir
+            .join(format!("fideslayer{}", std::env::consts::EXE_SUFFIX))
     }
 
     pub fn auth_path(&self) -> PathBuf {

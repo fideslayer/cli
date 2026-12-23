@@ -85,6 +85,7 @@ fn browser(
 }
 
 #[test]
+#[cfg(unix)]
 fn login_stores_tokens_with_mode_0600() {
     let challenge = Arc::new(Mutex::new(String::new()));
     let (fake, _) = oauth(challenge.clone());
