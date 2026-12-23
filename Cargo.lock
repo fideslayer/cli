@@ -383,7 +383,7 @@ dependencies = [
 [[package]]
 name = "gh-pr-merge-hook"
 version = "0.3.0"
-source = "git+https://github.com/fideslayer/gh-pr-merge-hook?rev=e1d15aa0bf7d3dbc49f6f6a9ea3c692fa3c32f36#e1d15aa0bf7d3dbc49f6f6a9ea3c692fa3c32f36"
+source = "git+https://github.com/fideslayer/gh-pr-merge-hook?rev=d12208e6cc22f6038b28f41bb3f5dfd790a68b83#d12208e6cc22f6038b28f41bb3f5dfd790a68b83"
 dependencies = [
  "polyhook",
  "serde_json",
@@ -657,7 +657,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 [[package]]
 name = "merge-hook"
 version = "0.4.0"
-source = "git+https://github.com/fideslayer/merge-hook?rev=2f574fd80b6eefb3632da07fcb3108e88d552e79#2f574fd80b6eefb3632da07fcb3108e88d552e79"
+source = "git+https://github.com/fideslayer/merge-hook?rev=3a8c3af108989f7a285ba5f5f0bdeac3be23ff9a#3a8c3af108989f7a285ba5f5f0bdeac3be23ff9a"
 dependencies = [
  "anyhow",
  "gh-pr-merge-hook",
@@ -975,7 +975,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1237,7 +1237,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
