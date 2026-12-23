@@ -78,6 +78,11 @@ Use these steps for each platform. Replace `<target>` with one of these:
    fideslayer hook install
    ```
 
+### Install with Homebrew
+
+Run `brew install fideslayer/tap/fideslayer`, then `fideslayer hook install`.
+Run the hook install again after each `brew upgrade`.
+
 ### Verify a download
 
 Each release binary has a build provenance attestation. GitHub-hosted runners
