@@ -39,7 +39,16 @@ impl Plugin {
             .args(args)
             .env_clear()
             .env("HOME", self.home.path())
-            .env("PATH", format!("{}:/usr/bin:/bin", path.display()))
+            // The fake curl comes first. The rest of PATH is inherited, because
+            // a Nix build sandbox has no /usr/bin or /bin.
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    path.display(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
