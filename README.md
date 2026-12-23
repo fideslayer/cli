@@ -78,6 +78,15 @@ Use these steps for each platform. Replace `<target>` with one of these:
    fideslayer hook install
    ```
 
+
+### Cargo
+
+With a Rust toolchain, install from crates.io:
+
+```sh
+cargo install fideslayer
+```
+
 ### Verify a download
 
 Each release binary has a build provenance attestation. GitHub-hosted runners

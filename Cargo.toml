@@ -7,7 +7,8 @@ description = "The FidesLayer command line"
 license-file = "LICENSE"
 repository = "https://github.com/fideslayer/cli"
 readme = "README.md"
-publish = false
+keywords = ["fideslayer", "cli", "ai-agent", "github"]
+categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
 anyhow = "1"
