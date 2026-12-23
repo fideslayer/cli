@@ -27,6 +27,18 @@ pub fn sign_in_hint() -> &'static str {
     }
 }
 
+/// The token variable holds bytes that are not UTF-8.
+#[derive(Debug)]
+pub struct TokenNotText;
+
+impl std::fmt::Display for TokenNotText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{TOKEN_VAR} is not valid text")
+    }
+}
+
+impl std::error::Error for TokenNotText {}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     /// `~/.fideslayer`: the binary and `auth.json`.
@@ -49,7 +61,8 @@ impl Config {
         let access_token = match std::env::var(TOKEN_VAR) {
             Ok(token) => Some(token).filter(|token| !token.is_empty()),
             Err(std::env::VarError::NotPresent) => None,
-            Err(err) => return Err(err).context(TOKEN_VAR),
+            // The error holds the value, so it is dropped: the token is a secret.
+            Err(std::env::VarError::NotUnicode(_)) => return Err(TokenNotText.into()),
         };
         Ok(Self {
             state_dir: home.join(".fideslayer"),

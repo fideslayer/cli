@@ -180,3 +180,29 @@ fn an_access_token_from_the_environment_wins() {
     };
     assert_eq!(source.token().unwrap(), "env-token");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_token_that_is_not_text_is_never_printed() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::process::{Command, Stdio};
+
+    let out = Command::new(env!("CARGO_BIN_EXE_fideslayer"))
+        .args(["merge", "check"])
+        .env_clear()
+        .env("HOME", "/nonexistent")
+        .env(
+            "FIDESLAYER_ACCESS_TOKEN",
+            std::ffi::OsStr::from_bytes(b"SECRET\xff"),
+        )
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("is not valid text"), "{text}");
+    assert!(!text.contains("SECRET"), "{text}");
+}

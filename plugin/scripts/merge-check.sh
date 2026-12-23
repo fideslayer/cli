@@ -9,12 +9,13 @@ version=v0.2.0
 releases=https://github.com/fideslayer/cli/releases/download
 mode=${1:-check}
 input=
+run=$(date -u +%Y%m%dT%H%M%SZ)-$$
 
 # Block the merge: a check that cannot run must not pass. At session start
 # there is nothing to block, so only say it. Quotes, backslashes and line
 # breaks are removed, so the text needs no JSON escaping.
 deny() {
-  why=$(printf '%s' "$1" | tr '\n\t' '  ' | tr -d '"\\')
+  why=$(printf '%s' "$1 [run $run]" | tr '\n\t' '  ' | tr -d '"\\')
   if [ "$mode" = install ]; then
     printf 'FidesLayer: %s\n' "$why" >&2
     exit 1
@@ -39,6 +40,10 @@ if [ "$mode" != install ]; then
   esac
 fi
 
+# Only Bash and the MCP merges are read by the check. A Monitor call runs a
+# shell command too, so it is checked as a Bash call.
+input=$(printf '%s' "$input" | sed 's/"tool_name" *: *"Monitor"/"tool_name":"Bash"/')
+
 [ -n "${HOME:-}" ] || deny "HOME is not set (FL-PLUGIN-HOME)"
 state="$HOME/.fideslayer"
 bin="$state/plugin/$version/fideslayer"
@@ -57,7 +62,10 @@ fetch() {
   trap 'rm -rf "$tmp"' EXIT
   for file in "$asset" "$asset.sha256"; do
     why=$(curl -fsSL --max-time 60 -o "$tmp/$file" "$releases/$version/$file" 2>&1) ||
-      deny "cannot get the fideslayer $version binary: $why. In a cloud session, allow github.com and release-assets.githubusercontent.com (FL-PLUGIN-DOWNLOAD)"
+      case $why in
+        *404*) deny "the fideslayer $version release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)" ;;
+        *) deny "cannot get the fideslayer $version binary: $why. In a cloud session, allow github.com and release-assets.githubusercontent.com (FL-PLUGIN-DOWNLOAD)" ;;
+      esac
   done
   if command -v sha256sum >/dev/null 2>&1; then
     (cd "$tmp" && sha256sum -c "$asset.sha256" >/dev/null 2>&1) || deny "the downloaded binary does not match its checksum (FL-PLUGIN-CHECKSUM)"
@@ -81,6 +89,6 @@ printf '%s' "$input" | "$bin" merge check
 status=$?
 # 2 blocks. Any other failure of the check must block too.
 [ "$status" -eq 0 ] || {
-  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked (FL-PLUGIN-CHECK)\n' "$status" >&2
+  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked (FL-PLUGIN-CHECK) [run %s]\n' "$status" "$run" >&2
   exit 2
 }
