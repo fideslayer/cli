@@ -40,10 +40,6 @@ if [ "$mode" != install ]; then
   esac
 fi
 
-# Only Bash and the MCP merges are read by the check. A Monitor call runs a
-# shell command too, so it is checked as a Bash call.
-input=$(printf '%s' "$input" | sed 's/"tool_name" *: *"Monitor"/"tool_name":"Bash"/') || deny "cannot read the tool call (FL-PLUGIN-INPUT)"
-
 [ -n "${HOME:-}" ] || deny "HOME is not set (FL-PLUGIN-HOME)"
 state="$HOME/.fideslayer"
 bin="$state/plugin/$version/fideslayer"

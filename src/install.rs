@@ -14,7 +14,7 @@ use crate::store;
 /// The subcommand the hook runs. Its arguments are fixed by this crate.
 const HOOK_ARGS: &str = "merge check";
 /// Bash commands, and MCP tools that merge a pull request.
-const MATCHER: &str = "Bash|mcp__.*(merge_pull_request|enable_pr_auto_merge)";
+const MATCHER: &str = "Bash|Monitor|mcp__.*(merge_pull_request|enable_pr_auto_merge)";
 
 /// Copy `exe` into place and add one `PreToolUse` entry for it, replacing any older entry of ours.
 /// Returns the settings file that changed.

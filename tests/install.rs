@@ -67,7 +67,7 @@ fn install_keeps_other_settings_and_is_idempotent() {
     );
     assert_eq!(
         data["hooks"]["PreToolUse"][1]["matcher"],
-        "Bash|mcp__.*(merge_pull_request|enable_pr_auto_merge)"
+        "Bash|Monitor|mcp__.*(merge_pull_request|enable_pr_auto_merge)"
     );
 }
 
@@ -91,7 +91,7 @@ fn install_replaces_an_older_entry_of_this_hook() {
     assert_eq!(pre.len(), 2);
     assert_eq!(
         pre[1]["matcher"],
-        "Bash|mcp__.*(merge_pull_request|enable_pr_auto_merge)"
+        "Bash|Monitor|mcp__.*(merge_pull_request|enable_pr_auto_merge)"
     );
 }
 
