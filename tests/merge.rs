@@ -161,7 +161,8 @@ fn missing_config_still_denies_the_merge() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(b"{}").unwrap();
+    // The check can deny and exit before it reads, which breaks the pipe.
+    let _ = child.stdin.take().unwrap().write_all(b"{}");
     let out = child.wait_with_output().unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
@@ -169,4 +170,40 @@ fn missing_config_still_denies_the_merge() {
         "{stdout}"
     );
     assert!(stdout.contains("HOME is not set"), "{stdout}");
+}
+
+#[test]
+fn an_access_token_from_the_environment_wins() {
+    let mut home = home("http://127.0.0.1:1");
+    home.config.access_token = Some("env-token".to_owned());
+    let source = StoredSignIn {
+        config: home.config.clone(),
+    };
+    assert_eq!(source.token().unwrap(), "env-token");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_token_that_is_not_text_is_never_printed() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::process::{Command, Stdio};
+
+    let out = Command::new(env!("CARGO_BIN_EXE_fideslayer"))
+        .args(["merge", "check"])
+        .env_clear()
+        .env("HOME", "/nonexistent")
+        .env(
+            "FIDESLAYER_ACCESS_TOKEN",
+            std::ffi::OsStr::from_bytes(b"SECRET\xff"),
+        )
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("is not valid text"), "{text}");
+    assert!(!text.contains("SECRET"), "{text}");
 }
