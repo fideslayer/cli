@@ -22,10 +22,16 @@ jobs:
           # there, so no Intel runner is needed.
           - target: aarch64-apple-darwin
             os: macos-15
+            ext: ""
           - target: x86_64-apple-darwin
             os: macos-15
+            ext: ""
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-latest
+            ext: ""
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            ext: .exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -33,14 +39,21 @@ jobs:
         run: rustup target add ${{ matrix.target }}
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Copy the binary and write its checksum
+        shell: bash
         run: |
+          dist_name="fideslayer-${{ matrix.target }}${{ matrix.ext }}"
           mkdir -p dist
-          cp "target/${{ matrix.target }}/release/fideslayer" "dist/fideslayer-${{ matrix.target }}"
-          cd dist && shasum -a 256 "fideslayer-${{ matrix.target }}" > "fideslayer-${{ matrix.target }}.sha256"
+          cp "target/${{ matrix.target }}/release/fideslayer${{ matrix.ext }}" "dist/${dist_name}"
+          cd dist
+          if command -v sha256sum >/dev/null; then
+            sha256sum "${dist_name}" > "${dist_name}.sha256"
+          else
+            shasum -a 256 "${dist_name}" > "${dist_name}.sha256"
+          fi
       - name: Attest the build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/fideslayer-${{ matrix.target }}
+          subject-path: dist/fideslayer-${{ matrix.target }}${{ matrix.ext }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fideslayer-${{ matrix.target }}

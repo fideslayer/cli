@@ -657,7 +657,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 [[package]]
 name = "merge-hook"
 version = "0.4.0"
-source = "git+https://github.com/fideslayer/merge-hook?rev=3a8c3af108989f7a285ba5f5f0bdeac3be23ff9a#3a8c3af108989f7a285ba5f5f0bdeac3be23ff9a"
+source = "git+https://github.com/fideslayer/merge-hook?rev=18bc27d6884c9f9c93446638785254666b56d51e#18bc27d6884c9f9c93446638785254666b56d51e"
 dependencies = [
  "anyhow",
  "gh-pr-merge-hook",

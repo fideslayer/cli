@@ -11,8 +11,9 @@ It has two commands for now:
 
 1. Download the binary for your machine from the latest GitHub release:
    `fideslayer-aarch64-apple-darwin` (Apple silicon),
-   `fideslayer-x86_64-apple-darwin` (Intel Mac) or
-   `fideslayer-x86_64-unknown-linux-gnu` (Linux).
+   `fideslayer-x86_64-apple-darwin` (Intel Mac),
+   `fideslayer-x86_64-unknown-linux-gnu` (Linux) or
+   `fideslayer-x86_64-pc-windows-msvc.exe` (Windows).
 2. Make it executable and run the installer:
 
    ```sh
@@ -82,6 +83,19 @@ Use these steps for each platform. Replace `<target>` with one of these:
 
 Run `brew install fideslayer/tap/fideslayer`, then `fideslayer hook install`.
 Run the hook install again after each `brew upgrade`.
+
+### Windows
+
+Run this in PowerShell, Windows PowerShell 5.1 or `pwsh`:
+
+```powershell
+irm https://raw.githubusercontent.com/fideslayer/cli/main/install.ps1 | iex
+```
+
+The script downloads the latest `fideslayer-x86_64-pc-windows-msvc.exe`, checks
+its SHA256, and runs `hook install`. If `gh` is installed, the script also runs
+`gh attestation verify`. If `gh` is missing, the script says that provenance was
+not checked. The hook needs `gh`, installed and signed in, as on other systems.
 
 ### Verify a download
 
