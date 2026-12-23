@@ -88,12 +88,21 @@ EOF
   chmod +x "$1/uname"
 }
 
-# make_gh <dir>: a gh stand-in that logs its arguments and exits FAKE_GH_EXIT.
+# make_gh <dir>: a gh stand-in. It logs its arguments. FAKE_GH_AUTH sets the
+# exit of auth status, FAKE_GH_HELP the exit of attestation verify --help,
+# FAKE_GH_EXIT the exit of a verify run (which also prints a message).
 make_gh() {
   cat >"$1/gh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"$GH_LOG"
-exit "${FAKE_GH_EXIT:-0}"
+case "$*" in
+  "auth status") exit "${FAKE_GH_AUTH:-0}" ;;
+  "attestation verify --help") exit "${FAKE_GH_HELP:-0}" ;;
+  "attestation verify "*)
+    echo "gh: attestation does not match the repository" >&2
+    exit "${FAKE_GH_EXIT:-0}" ;;
+esac
+exit 0
 EOF
   chmod +x "$1/gh"
 }
@@ -111,6 +120,8 @@ case_start() {
   os=Linux
   arch=x86_64
   gh_exit=0
+  gh_auth=0
+  gh_help=0
 }
 
 # run_case <script>: runs the script with the case settings. Sets status.
@@ -119,6 +130,7 @@ run_case() {
   env -i PATH="$bin" TMPDIR="$case_dir/tmp" FIDESLAYER_RELEASE_BASE="$base" \
     FIDESLAYER_INSTALL_DIR="$inst" FAKE_OS="$os" FAKE_ARCH="$arch" \
     GH_LOG="$case_dir/gh.log" FAKE_GH_EXIT="$gh_exit" \
+    FAKE_GH_AUTH="$gh_auth" FAKE_GH_HELP="$gh_help" \
     "$SH" "$1" >"$log" 2>&1 || status=$?
 }
 
@@ -178,13 +190,40 @@ else
   fail "$name" "status $status: $(cat "$log")"
 fi
 
-name="gh attestation fails: nothing installed"
+name="gh attestation fails: nothing installed, gh's message shown"
 case_start gh-fails
 make_gh "$bin"
 gh_exit=1
 publish x86_64-unknown-linux-gnu
 run_case "$install_sh"
-if [ "$status" -ne 0 ] && not_installed && grep -q 'gh attestation verify failed' "$log"; then
+if [ "$status" -ne 0 ] && not_installed && grep -q 'does not match the repository' "$log" &&
+  grep -q 'build provenance check failed' "$log"; then
+  pass "$name"
+else
+  fail "$name" "status $status: $(cat "$log")"
+fi
+
+name="gh not signed in: skips the check with a warning, installs"
+case_start gh-signed-out
+make_gh "$bin"
+gh_auth=1
+publish x86_64-unknown-linux-gnu
+run_case "$install_sh"
+if [ "$status" -eq 0 ] && installed && grep -q 'gh is not signed in' "$log" &&
+  ! grep -q 'attestation verify' "$case_dir/gh.log"; then
+  pass "$name"
+else
+  fail "$name" "status $status: $(cat "$log")"
+fi
+
+name="gh without attestation command: skips the check with a warning, installs"
+case_start gh-old
+make_gh "$bin"
+gh_help=1
+publish x86_64-unknown-linux-gnu
+run_case "$install_sh"
+if [ "$status" -eq 0 ] && installed && grep -q 'has no attestation command' "$log" &&
+  ! grep -q -- '--repo' "$case_dir/gh.log"; then
   pass "$name"
 else
   fail "$name" "status $status: $(cat "$log")"

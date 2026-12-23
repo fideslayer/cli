@@ -48,16 +48,30 @@ download() {
   curl -fsSL -o "$2" "$1" || die "download failed: $1"
 }
 
-# verify_attestation <binary>: runs gh attestation verify when gh is present.
+# warn <message>: prints a warning to stderr.
+warn() {
+  printf 'install.sh: warning: %s\n' "$1" >&2
+}
+
+# verify_attestation <binary>: runs gh attestation verify when gh can run it.
+# A gh that cannot run the check skips it with a warning. A failed check stops
+# the install, and gh's own message is shown.
 verify_attestation() {
-  if command -v gh >/dev/null 2>&1; then
-    gh attestation verify "$1" --repo "$REPO" >/dev/null 2>&1 ||
-      die "gh attestation verify failed. The binary is not a build of $REPO"
-    echo "Build provenance verified with gh."
-  else
-    echo "gh not found: skipped the build provenance check."
-    echo "Install the GitHub CLI (https://cli.github.com) to verify provenance."
+  if ! command -v gh >/dev/null 2>&1; then
+    warn "gh not found: skipped the build provenance check. Install the GitHub CLI (https://cli.github.com) to verify it."
+    return 0
   fi
+  if ! gh auth status >/dev/null 2>&1; then
+    warn "gh is not signed in: skipped the build provenance check. Run gh auth login, then gh attestation verify $1 --repo $REPO."
+    return 0
+  fi
+  if ! gh attestation verify --help >/dev/null 2>&1; then
+    warn "this gh has no attestation command: skipped the build provenance check. Upgrade gh to verify it."
+    return 0
+  fi
+  gh attestation verify "$1" --repo "$REPO" ||
+    die "build provenance check failed for the downloaded binary: it is not a verified build of $REPO"
+  echo "Build provenance verified with gh."
 }
 
 # install_binary <source> <dir>
@@ -71,7 +85,8 @@ main() {
   target=$(platform_target)
   asset="fideslayer-$target"
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/fideslayer-install.XXXXXX") || die "cannot create a temp folder"
-  trap 'rm -rf "$tmp"' EXIT INT TERM
+  trap 'rm -rf "$tmp"' EXIT
+  trap 'exit 1' INT TERM
 
   echo "Downloading $asset from the latest release."
   download "$RELEASE_BASE/$asset" "$tmp/$asset"
