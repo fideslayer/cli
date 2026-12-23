@@ -80,12 +80,16 @@ For cloud sessions:
    to any placeholder.
 4. Start a new session.
 
-Without a token, the check cannot ask FidesLayer. A cloud session has no record
-of tracked repositories, so it allows the merge and shows a warning. Make
+Without a token that works, the check cannot ask FidesLayer. That includes an
+expired token, a session without `gh`, and a network that does not allow
+`registry.fideslayer.com`. A cloud session has no record of tracked
+repositories, so it then allows the merge and shows a warning. Make
 `FidesLayer / validation` a required check to enforce approval.
 
-On the first merge command, the plugin downloads this repository's release
-binary and checks it against the release checksum.
+At session start, and again on a merge command if that failed, the plugin
+downloads this repository's release binary and checks it against the release
+checksum. The download needs `github.com` and
+`release-assets.githubusercontent.com`.
 
 ## What the hook checks
 

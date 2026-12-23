@@ -14,10 +14,15 @@ pub const TOKEN_VAR: &str = "FIDESLAYER_ACCESS_TOKEN";
 const CLOUD_HINT: &str =
     "set FIDESLAYER_ACCESS_TOKEN in the cloud environment, then start a new session";
 
+/// The hint where the variable is set outside the cloud: it wins over the
+/// stored sign-in, so signing in again cannot help.
+const VARIABLE_HINT: &str = "replace or unset FIDESLAYER_ACCESS_TOKEN";
+
 /// What to tell the user when there is no usable sign-in.
 pub fn sign_in_hint() -> &'static str {
     match std::env::var("CLAUDE_CODE_REMOTE") {
         Ok(value) if value == "true" => CLOUD_HINT,
+        _ if std::env::var_os(TOKEN_VAR).is_some_and(|v| !v.is_empty()) => VARIABLE_HINT,
         _ => SIGN_IN_HINT,
     }
 }
@@ -41,14 +46,17 @@ impl Config {
             .filter(|dir| !dir.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".claude"));
+        let access_token = match std::env::var(TOKEN_VAR) {
+            Ok(token) => Some(token).filter(|token| !token.is_empty()),
+            Err(std::env::VarError::NotPresent) => None,
+            Err(err) => return Err(err).context(TOKEN_VAR),
+        };
         Ok(Self {
             state_dir: home.join(".fideslayer"),
             claude_dir,
             mcp_url: MCP_URL.to_owned(),
             registry_url: REGISTRY_URL.to_owned(),
-            access_token: std::env::var(TOKEN_VAR)
-                .ok()
-                .filter(|token| !token.is_empty()),
+            access_token,
         })
     }
 

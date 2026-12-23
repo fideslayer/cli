@@ -5,8 +5,10 @@ description: Use when a pull request merge was blocked by FidesLayer, when the F
 
 # Get a pull request approved by FidesLayer
 
-A merge is allowed only when every FidesLayer System of the repository approved
-the exact head commit. A new push needs a new approval.
+FidesLayer approves a merge only when every System of the repository approved
+the exact head commit. A new push needs a new approval. A hook that cannot
+check (no token, say) only warns when it has not seen the repository before:
+that warning is not an approval.
 
 1. Get the head commit: `gh api repos/<owner>/<repo>/pulls/<number> --jq .head.sha`.
 2. With the FidesLayer MCP tools, read the validation of that commit for each
