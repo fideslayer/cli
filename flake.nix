@@ -12,7 +12,7 @@
       packages = forAllSystems (pkgs: {
         default = pkgs.rustPlatform.buildRustPackage {
           pname = "fideslayer";
-          version = "0.1.1";
+          version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;
           src = ./.;
           # aws-lc-sys (through ureq's TLS stack) builds AWS-LC from source here.
           # The nixpkgs cargo setup hook exports AWS_LC_SYS_USE_SYSTEM=1, so set it again before the build.

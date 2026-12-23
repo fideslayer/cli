@@ -54,11 +54,12 @@ Build from source with `cargo build --release`. The binary is
 
 ### Nix
 
-Install the CLI from source with Nix on macOS or Linux.
+Install the CLI from source with Nix on macOS or Linux. Nix needs flakes
+enabled. Pass the flag on each command, or set it in `nix.conf`.
 
 ```sh
-nix run github:fideslayer/cli -- --help
-nix profile install github:fideslayer/cli
+nix --extra-experimental-features 'nix-command flakes' run github:fideslayer/cli -- --help
+nix --extra-experimental-features 'nix-command flakes' profile install github:fideslayer/cli
 ```
 
 ## What the hook checks
