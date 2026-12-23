@@ -84,6 +84,14 @@ Use these steps for each platform. Replace `<target>` with one of these:
 Run `brew install fideslayer/tap/fideslayer`, then `fideslayer hook install`.
 Run the hook install again after each `brew upgrade`.
 
+### Cargo
+
+With a Rust toolchain, install from crates.io:
+
+```sh
+cargo install fideslayer
+```
+
 ### Windows
 
 Run this in PowerShell, Windows PowerShell 5.1 or `pwsh`:
