@@ -1,0 +1,25 @@
+[package]
+name = "fideslayer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+description = "The FidesLayer command line"
+license-file = "LICENSE"
+repository = "https://github.com/fideslayer/cli"
+readme = "README.md"
+publish = false
+
+[dependencies]
+anyhow = "1"
+base64 = "0.23"
+getrandom = "0.3"
+merge-hook = { git = "https://github.com/fideslayer/merge-hook", tag = "v0.3.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+ureq = { version = "3", features = ["json"] }
+url = "2"
+webbrowser = "1"
+
+[dev-dependencies]
+tempfile = "3"
