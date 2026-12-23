@@ -32,6 +32,19 @@ It has two commands for now:
 
 Running `hook install` again is safe. Use it to sign in again.
 
+### Verify a download
+
+Each release binary has a build provenance attestation. GitHub-hosted runners
+build the binary from this repository, and GitHub signs the attestation. To
+check that a downloaded binary came from this code, run the GitHub CLI, `gh`:
+
+```sh
+gh attestation verify fideslayer-aarch64-apple-darwin --repo fideslayer/cli
+```
+
+The command fails when the binary does not match a build from this
+repository. Pass the file you downloaded.
+
 The hook needs the GitHub CLI, `gh`, installed and signed in. The hook runs `gh`
 to find each pull request. If `gh` is missing, the hook says to install it. If
 `gh` is not signed in, the hook says to run `gh auth login`.
