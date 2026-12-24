@@ -25,7 +25,7 @@ It has two commands for now:
 
 - Copies the binary to `~/.fideslayer/fideslayer`.
 - Adds one `PreToolUse` entry to Claude Code's `settings.json` for the matcher
-  `Bash|mcp__.*(merge_pull_request|enable_pr_auto_merge)`. It runs `~/.fideslayer/fideslayer merge check`.
+  `Bash|Monitor|mcp__.*(merge_pull_request|enable_pr_auto_merge)`. It runs `~/.fideslayer/fideslayer merge check`.
   Other settings, and the file mode of `settings.json`, are kept. An older
   merge-hook entry is replaced.
 - Starts sign-in in the browser. Tokens are stored in `~/.fideslayer/auth.json`
