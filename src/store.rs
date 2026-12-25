@@ -1,15 +1,16 @@
 //! Private JSON files: the sign-in and Claude Code's settings. Writes are
 //! atomic and keep the file mode.
 
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, DirBuilder};
 use std::io::Write;
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
+use tempfile::TempPath;
 
 /// Read a JSON file. A missing or invalid file reads as `None`.
 pub fn load_json(path: &Path) -> Option<Value> {
@@ -42,43 +43,36 @@ pub fn save_json(path: &Path, value: &Value, mode: u32) -> Result<()> {
     dir_builder.mode(0o700);
     dir_builder.create(dir)?;
     let name = path.file_name().context("path has no file name")?;
-    // Unique per process and call, so two writers never share a temp file.
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_nanos();
-    let tmp = path.with_file_name(format!(
-        "{}.{}.{nonce}.tmp",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
+    let prefix = format!("{}.", name.to_string_lossy());
+    // Removed on drop, so a failed save leaves no copy of the content behind.
+    let mut tmp = tempfile::Builder::new()
+        .prefix(&prefix)
+        .suffix(".tmp")
+        .tempfile_in(dir)?;
+    tmp.write_all(format!("{}\n", serde_json::to_string_pretty(value)?).as_bytes())?;
     #[cfg(unix)]
-    options.mode(mode);
+    tmp.as_file()
+        .set_permissions(fs::Permissions::from_mode(mode))?;
     #[cfg(not(unix))]
     let _ = mode;
-    let mut file = options.open(&tmp)?;
-    file.write_all(format!("{}\n", serde_json::to_string_pretty(value)?).as_bytes())?;
-    drop(file);
-    #[cfg(unix)]
-    fs::set_permissions(&tmp, fs::Permissions::from_mode(mode))?;
-    rename_into_place(&tmp, path)?;
+    // The content must be on disk before the rename, or a crash can leave an empty file.
+    tmp.as_file().sync_all()?;
+    rename_into_place(tmp.into_temp_path(), path)?;
     Ok(())
 }
 
 /// Rename `tmp` over `path`. On Windows, retry for up to 10 more tries, 50 ms apart:
 /// another process may hold the file open. Returns the last error.
-fn rename_into_place(tmp: &Path, path: &Path) -> std::io::Result<()> {
+fn rename_into_place(mut tmp: TempPath, path: &Path) -> std::io::Result<()> {
     let retries = if cfg!(windows) { 10 } else { 0 };
-    let mut result = fs::rename(tmp, path);
     for _ in 0..retries {
-        if result.is_ok() {
-            break;
+        match tmp.persist(path) {
+            Ok(()) => return Ok(()),
+            Err(err) => tmp = err.path,
         }
         std::thread::sleep(Duration::from_millis(50));
-        result = fs::rename(tmp, path);
     }
-    result
+    tmp.persist(path).map_err(|err| err.error)
 }
 
 /// Read Claude Code settings. A missing file is an empty object. Invalid JSON
