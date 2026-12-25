@@ -18,9 +18,7 @@ merge-hook = { version = "0.4.0", git = "https://github.com/fideslayer/merge-hoo
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
+tempfile = "3"
 ureq = { version = "3", features = ["json", "platform-verifier"] }
 url = "2"
 webbrowser = "1"
-
-[dev-dependencies]
-tempfile = "3"
