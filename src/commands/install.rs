@@ -69,8 +69,10 @@ fn replace_binary(tmp: &Path, dst: &Path) -> io::Result<()> {
         fs::rename(dst, &old)?;
     }
     if let Err(err) = fs::rename(tmp, dst) {
-        let _ = fs::rename(&old, dst);
-        return Err(err);
+        return Err(match fs::rename(&old, dst) {
+            Ok(()) => err,
+            Err(_) => io::Error::other(format!("{err}; the old program is {}", old.display())),
+        });
     }
     let _ = fs::remove_file(&old);
     Ok(())

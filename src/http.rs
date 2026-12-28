@@ -37,8 +37,14 @@ fn trace(
 
 /// The text of an error for the user, with the trace code when a call was made.
 pub fn report(err: Error) -> String {
+    let trace = match &err {
+        Error::Api {
+            trace_id: Some(id), ..
+        } => Some(id.clone()),
+        _ => TRACE.get().cloned(),
+    };
     let err = anyhow::Error::from(err); // Its `{:#}` adds each source.
-    match TRACE.get() {
+    match trace {
         Some(trace) => format!("{err:#} (trace code: {trace})"),
         None => format!("{err:#}"),
     }

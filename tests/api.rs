@@ -9,6 +9,14 @@ use fideslayer::error::Error;
 use serde_json::json;
 
 fn run(base: &str, args: &[&str]) -> (Result<(), Error>, support::Home) {
+    run_to(base, args, &mut std::io::sink())
+}
+
+fn run_to(
+    base: &str,
+    args: &[&str],
+    out: &mut impl std::io::Write,
+) -> (Result<(), Error>, support::Home) {
     let home = support::home(base);
     support::sign_in(&home.config, base);
     let matches = clap::Command::new("fideslayer")
@@ -16,7 +24,7 @@ fn run(base: &str, args: &[&str]) -> (Result<(), Error>, support::Home) {
         .try_get_matches_from([&["fideslayer"], args].concat())
         .unwrap();
     let (name, args) = matches.subcommand().unwrap();
-    (fideslayer::api::run(&home.config, name, args), home)
+    (fideslayer::api::run(&home.config, name, args, out), home)
 }
 
 fn binary(args: &[&str]) -> Output {
@@ -84,6 +92,26 @@ fn an_error_shows_the_message_and_the_trace_code_that_was_sent() {
         text,
         format!("404 Not Found: no such flow (trace code: {trace})")
     );
+}
+
+#[test]
+fn an_error_shows_the_trace_code_of_the_server_log() {
+    let answer = json!({ "error": "no such flow", "trace_id": "abc" });
+    let fake = support::serve(Arc::new(move |_| (404, answer.clone())));
+    let err = run(&fake.url, &["get-flow", "f1"]).0.unwrap_err();
+    assert_eq!(
+        fideslayer::http::report(err),
+        "404 Not Found: no such flow (trace code: abc)"
+    );
+}
+
+#[test]
+fn an_answer_that_cannot_be_written_is_an_error() {
+    let fake = support::serve(Arc::new(|_| (200, json!([]))));
+    // The buffer takes the answer; the full output behind it fails at the flush.
+    let mut full = std::io::BufWriter::new(&mut [][..]);
+    let err = run_to(&fake.url, &["list-workspaces"], &mut full).0;
+    assert!(matches!(err, Err(Error::CopyAnswer(_))), "{err:?}");
 }
 
 #[test]

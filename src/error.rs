@@ -39,6 +39,8 @@ pub enum Error {
     },
     #[error("{step} returned HTTP {status}; try again in a minute")]
     SignInHttp { step: &'static str, status: u16 },
+    #[error("FidesLayer's answer has no sign-in token; try again in a minute")]
+    NoToken,
     #[error("sign-in metadata has no {0}; try again in a minute")]
     SignInMetadata(&'static str),
     #[error("the sign-in address is not valid; try again in a minute")]
@@ -64,6 +66,8 @@ pub enum Error {
     TimedOut(#[source] ureq::Error),
     #[error("cannot reach FidesLayer; check your network, then try again")]
     Unreachable(#[source] ureq::Error),
+    #[error("the call to FidesLayer failed; try again in a minute")]
+    CallFailed(#[source] ureq::Error),
     #[error("cannot read FidesLayer's answer (HTTP {status}); try again")]
     ReadAnswer { status: u16, source: ureq::Error },
     #[error("cannot copy FidesLayer's answer to the output; it is not complete")]
@@ -77,6 +81,8 @@ pub enum Error {
     Api {
         status: ureq::http::StatusCode,
         message: String,
+        /// The code of this error in the server log.
+        trace_id: Option<String>,
     },
 }
 
@@ -94,9 +100,16 @@ impl Error {
 
 impl From<ureq::Error> for Error {
     fn from(err: ureq::Error) -> Self {
+        use ureq::Error as E;
         match err {
-            ureq::Error::Timeout(_) => Self::TimedOut(err),
-            _ => Self::Unreachable(err),
+            E::Timeout(_) => Self::TimedOut(err),
+            E::Io(_)
+            | E::HostNotFound
+            | E::ConnectionFailed
+            | E::ConnectProxyFailed(_)
+            | E::Tls(_)
+            | E::Rustls(_) => Self::Unreachable(err),
+            _ => Self::CallFailed(err),
         }
     }
 }

@@ -1,10 +1,11 @@
 //! One command per operation in the registry `openapi.json`, built at run time.
 //! A new registry operation needs no code here: move the `registry` submodule.
 
-use std::io;
+use std::io::{self, Write};
 
 use clap::{Arg, ArgMatches, Command};
 use serde_json::Value;
+use ureq::http::StatusCode;
 use url::Url;
 
 use crate::account::token;
@@ -104,21 +105,32 @@ fn command(root: &Value, op: &Operation) -> Command {
     command
 }
 
-/// The reason in an error answer: its JSON `error`, or else its own text.
-fn reason(answer: String) -> String {
+/// The error of an answer: its JSON `error`, or else its own text.
+fn api_error(status: StatusCode, answer: String) -> Error {
     let json: Value = serde_json::from_str(&answer).unwrap_or_default();
-    match json["error"].as_str() {
+    let message = match json["error"].as_str() {
         Some(message) => message.to_owned(),
         // Nothing, or the HTML page of a proxy.
         None if answer.trim().is_empty() || answer.trim_start().starts_with('<') => {
             "FidesLayer gave no reason; try again in a minute".to_owned()
         }
         None => answer,
+    };
+    let trace_id = json["trace_id"].as_str().map(str::to_owned);
+    Error::Api {
+        status,
+        message,
+        trace_id,
     }
 }
 
-/// Call the operation behind the command `name` and copy the answer to stdout.
-pub fn run(config: &Config, name: &str, args: &ArgMatches) -> Result<(), Error> {
+/// Call the operation behind the command `name` and copy the answer to `out`.
+pub fn run(
+    config: &Config,
+    name: &str,
+    args: &ArgMatches,
+    out: &mut impl Write,
+) -> Result<(), Error> {
     let spec = spec();
     let op = operations(&spec)
         .find(|op| op.command == name)
@@ -160,11 +172,12 @@ pub fn run(config: &Config, name: &str, args: &ArgMatches) -> Result<(), Error> 
                 status: status.as_u16(),
                 source,
             })?;
-        let message = reason(answer);
-        return Err(Error::Api { status, message });
+        return Err(api_error(status, answer));
     }
-    io::copy(&mut response.body_mut().as_reader(), &mut io::stdout()).map_err(Error::CopyAnswer)?;
-    Ok(())
+    io::copy(&mut response.body_mut().as_reader(), out)
+        // Without a flush, a full disk loses the end of the answer in silence.
+        .and_then(|_| out.flush())
+        .map_err(Error::CopyAnswer)
 }
 
 #[cfg(test)]
@@ -188,7 +201,8 @@ mod tests {
             ("", "gave no reason"),
             ("<html>502</html>", "gave no reason"),
         ] {
-            assert!(reason(answer.to_owned()).contains(text), "{answer:?}");
+            let err = api_error(StatusCode::BAD_GATEWAY, answer.to_owned());
+            assert!(err.to_string().contains(text), "{answer:?}");
         }
     }
 

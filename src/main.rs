@@ -54,7 +54,7 @@ fn run() -> Result<(), Error> {
     match matches.subcommand() {
         // `merge check` never gets here, so `hook` is `hook install`.
         Some(("hook", _)) => hook::install(&config),
-        Some((name, args)) => api::run(&config, name, args),
+        Some((name, args)) => api::run(&config, name, args, &mut std::io::stdout()),
         None => unreachable!("clap requires a command"),
     }
 }

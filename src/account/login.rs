@@ -124,6 +124,7 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
             };
             token::save(config, &session)
         }
+        (200, None) => Err(Error::NoToken),
         (status, _) => Err(Error::SignInHttp {
             step: "token exchange",
             status,
