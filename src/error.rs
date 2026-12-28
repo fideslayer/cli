@@ -3,7 +3,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::config::{SIGN_IN_HINT, TOKEN_VAR};
+use crate::config::{SIGN_IN_HINT, TOKEN_VAR, sign_in_hint};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -32,7 +32,9 @@ pub enum Error {
         path: PathBuf,
         source: serde_json::Error,
     },
-    #[error("{part} in Claude Code's settings.json is not {kind}; fix it, then try again")]
+    #[error(
+        "{part} in Claude Code's settings.json ($CLAUDE_CONFIG_DIR or ~/.claude) is not {kind}; fix it, then try again"
+    )]
     BadSettings {
         part: &'static str,
         kind: &'static str,
@@ -55,10 +57,7 @@ pub enum Error {
     NoCode,
     #[error("cannot read random bytes ({0}); try again")]
     NoRandom(getrandom::Error),
-    #[error(
-        "cannot make the call; {}, when set, must be one line of text",
-        TOKEN_VAR
-    )]
+    #[error("the sign-in token is damaged, {}", sign_in_hint())]
     BadRequest(#[source] ureq::http::Error),
     #[error("FidesLayer did not answer in time; try again")]
     TimedOut(#[source] ureq::Error),
