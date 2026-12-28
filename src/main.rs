@@ -64,7 +64,7 @@ fn merge_check() -> ExitCode {
         Ok(config) => merge::check(&config),
         // The hook must never fail open: a broken setup blocks the merge.
         Err(err) => {
-            let reason = format!("fideslayer: {err}");
+            let reason = format!("fideslayer: {}", http::report(err));
             let decision = json!({ "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",

@@ -105,6 +105,31 @@ fn an_error_shows_the_trace_code_of_the_server_log() {
     );
 }
 
+/// A run that fails before any call still prints a trace code. No sign-in, so no call.
+#[test]
+fn a_signed_out_run_shows_a_trace_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_fideslayer"))
+        .args(["get-flow", "f1"])
+        .env_clear()
+        .env("HOME", dir.path())
+        .env("USERPROFILE", dir.path())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("signed out"), "{stderr}");
+    let code = stderr
+        .trim()
+        .strip_suffix(')')
+        .and_then(|text| text.rsplit_once("(trace code: "))
+        .map(|(_, code)| code);
+    assert!(
+        code.is_some_and(|code| code.len() == 32 && code.chars().all(|c| c.is_ascii_hexdigit())),
+        "{stderr}"
+    );
+}
+
 #[test]
 fn an_answer_that_cannot_be_written_is_an_error() {
     let fake = support::serve(Arc::new(|_| (200, json!([]))));
