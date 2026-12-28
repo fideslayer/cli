@@ -10,6 +10,8 @@ pub enum Error {
     #[error("{0} is not set; set it to your home folder")]
     NoHome(&'static str),
     /// Holds no source: the value is a secret.
+    #[error("cannot find the path of this program; start it by its full path, then try again")]
+    NoProgramPath(#[source] io::Error),
     #[error("{} is not valid text; set it again", TOKEN_VAR)]
     TokenNotText,
     #[error("signed out, {0}")]

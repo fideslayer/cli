@@ -1,7 +1,6 @@
 //! `fideslayer hook install`: put the hook in Claude Code, then sign in.
 
 use std::io::{self, Write};
-use std::path::Path;
 
 use crate::account::login;
 use crate::commands::install;
@@ -9,8 +8,7 @@ use crate::config::Config;
 use crate::error::Error;
 
 pub fn install(config: &Config) -> Result<(), Error> {
-    let exe = std::env::current_exe()
-        .map_err(Error::file("find", Path::new("the fideslayer program")))?;
+    let exe = std::env::current_exe().map_err(Error::NoProgramPath)?;
     let settings = install::install(config, &exe)?;
     println!("Installed the hook in {}.", settings.display());
     sign_in(config)
