@@ -210,7 +210,7 @@ fideslayer update-flow <flow_id> --body - < flow.json
 
 The answer goes to stdout as the API sends it. On an error, the status, the
 message and a trace code go to stderr, and the exit code is 1. Give the trace
-code to support. Delete commands do not ask first.
+code when support asks for it. Delete commands do not ask first.
 
 The commands come from `openapi.json` in the `registry` submodule, when the CLI
 runs. To get new API operations, move the submodule:
