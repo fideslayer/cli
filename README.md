@@ -128,11 +128,12 @@ Build from source with `git submodule update --init` and `cargo build --release`
 ### Nix
 
 Install the CLI from source with Nix 2.27 or later on macOS or Linux. Nix needs
-flakes enabled. Pass the flag on each command, or set it in `nix.conf`.
+flakes enabled. Pass the flag on each command, or set it in `nix.conf`. Do not use
+the `github:fideslayer/cli` address: Nix does not fetch submodules for it.
 
 ```sh
-nix --extra-experimental-features 'nix-command flakes' run github:fideslayer/cli -- --help
-nix --extra-experimental-features 'nix-command flakes' profile install github:fideslayer/cli
+nix --extra-experimental-features 'nix-command flakes' run git+https://github.com/fideslayer/cli -- --help
+nix --extra-experimental-features 'nix-command flakes' profile install git+https://github.com/fideslayer/cli
 ```
 
 ## Claude Code plugin, for cloud sessions too
