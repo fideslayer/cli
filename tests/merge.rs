@@ -178,7 +178,11 @@ fn missing_config_still_denies_the_merge() {
         stdout.contains(&format!("{home_var} is not set")),
         "{stdout}"
     );
-    assert!(stdout.contains("(trace code: "), "{stdout}");
+    let code = stdout.split("(trace code: ").nth(1).and_then(|rest| rest.get(..32));
+    assert!(
+        code.is_some_and(|code| code.bytes().all(|b| b.is_ascii_hexdigit())),
+        "{stdout}"
+    );
 }
 
 #[test]

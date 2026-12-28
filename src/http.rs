@@ -32,7 +32,7 @@ fn trace(
     mut request: Request<SendBody>,
     next: MiddlewareNext,
 ) -> Result<Response<Body>, ureq::Error> {
-    // The span comes first, so a failed span stores no code that was not sent.
+    // The span comes first. If it fails, no header is sent, yet report() still prints the run's code.
     match getrandom::u64().and_then(|span| run_trace().map(|trace| (span, trace))) {
         Ok((span, trace)) => {
             let value = format!("00-{trace}-{span:016x}-01");
