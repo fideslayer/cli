@@ -3,13 +3,14 @@
 
 use std::io;
 
-use anyhow::{Context, Result, bail};
+use anyhow::Result;
 use clap::{Arg, ArgMatches, Command};
 use serde_json::Value;
 use url::Url;
 
 use crate::account::token;
 use crate::config::Config;
+use crate::error::Error;
 use crate::http;
 
 /// `openapi.json` is a link into the submodule: cargo packages the link, but
@@ -53,9 +54,9 @@ fn parameters(spec: &Value) -> impl Iterator<Item = (&str, &Value)> {
 
 /// A path argument. URLs drop the segments `.` and `..`, and an empty one
 /// names the parent, so each would call a different operation.
-fn segment(value: &str) -> Result<String, &'static str> {
+fn segment(value: &str) -> Result<String, Error> {
     match value {
-        "" | "." | ".." => Err("not a valid path value"),
+        "" | "." | ".." => Err(Error::BadId),
         _ => Ok(value.to_owned()),
     }
 }
@@ -105,19 +106,18 @@ pub fn run(config: &Config, name: &str, args: &ArgMatches) -> Result<()> {
     let spec: Value = serde_json::from_str(SPEC)?;
     let op = operations(&spec)
         .find(|op| op.command == name)
-        .with_context(|| format!("no operation for `{name}`"))?;
+        .expect("clap accepts only the commands of the spec");
     let value = |name: &str| args.get_one::<String>(name);
 
     let mut url = Url::parse(&config.registry_url)?;
     for part in op.path.split('/').skip(1) {
         let name = part.strip_prefix('{').and_then(|p| p.strip_suffix('}'));
         let part = match name {
-            Some(name) => value(name).with_context(|| format!("{name} is missing"))?,
+            Some(name) => value(name).expect("clap requires every path argument"),
             None => part,
         };
         url.path_segments_mut()
-            .ok()
-            .context("the registry address cannot have a path")?
+            .expect("the registry address is an https URL")
             .push(part);
     }
     for (name, _) in parameters(&op.spec).filter(|(_, p)| p["in"] == "query") {
@@ -131,17 +131,24 @@ pub fn run(config: &Config, name: &str, args: &ArgMatches) -> Result<()> {
         None => None,
     }
     .transpose()
-    .context("the body is not valid JSON")?;
+    .map_err(Error::BodyNotJson)?;
 
     let token = token::access_token(config)?;
     let mut response = http::send(&op.method, url.as_str(), &token, body.as_ref())?;
     let status = response.status();
     if !status.is_success() {
-        let answer = response.body_mut().read_to_string().unwrap_or_default();
-        bail!("{status}: {answer}");
+        let answer = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|source| Error::ReadAnswer {
+                status: status.as_u16(),
+                source,
+            })?;
+        let json: Value = serde_json::from_str(&answer).unwrap_or_default();
+        let message = json["error"].as_str().map_or(answer, str::to_owned);
+        return Err(Error::Api { status, message }.into());
     }
-    io::copy(&mut response.body_mut().as_reader(), &mut io::stdout())
-        .context("cannot copy FidesLayer's answer")?;
+    io::copy(&mut response.body_mut().as_reader(), &mut io::stdout()).map_err(Error::CopyAnswer)?;
     Ok(())
 }
 

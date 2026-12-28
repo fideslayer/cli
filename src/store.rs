@@ -12,9 +12,22 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
 use tempfile::TempPath;
 
-/// Read a JSON file. A missing or invalid file reads as `None`.
-pub fn load_json(path: &Path) -> Option<Value> {
-    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+use crate::error::Error;
+
+/// Read a JSON file. A missing file reads as `None`.
+pub fn load_json(path: &Path) -> Result<Option<Value>, Error> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(source) => {
+            let path = path.to_owned();
+            return Err(Error::ReadFile { path, source });
+        }
+    };
+    serde_json::from_slice(&bytes).map_err(|source| {
+        let path = path.to_owned();
+        Error::FileNotJson { path, source }
+    })
 }
 
 /// The mode of an existing file, or `0600` for a new one.
@@ -78,10 +91,8 @@ fn rename_into_place(mut tmp: TempPath, path: &Path) -> std::io::Result<()> {
 /// Read Claude Code settings. A missing file is an empty object. Invalid JSON
 /// is an error, so the file is never overwritten.
 pub fn read_settings(path: &Path) -> Result<Map<String, Value>> {
-    if !path.exists() {
-        return Ok(Map::new());
-    }
-    match load_json(path) {
+    match load_json(path)? {
+        None => Ok(Map::new()),
         Some(Value::Object(map)) => Ok(map),
         _ => bail!(
             "{} is not a valid JSON object; fix it, then install again",

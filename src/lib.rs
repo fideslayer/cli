@@ -5,6 +5,7 @@ pub mod account;
 pub mod api;
 pub mod commands;
 pub mod config;
+pub mod error;
 pub mod http;
 pub mod install;
 pub mod store;

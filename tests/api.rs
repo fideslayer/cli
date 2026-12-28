@@ -69,13 +69,19 @@ fn sends_path_query_and_body() {
 }
 
 #[test]
-fn an_error_status_fails_with_the_answer() {
+fn an_error_shows_the_message_and_the_trace_code_that_was_sent() {
     let fake = support::serve(Arc::new(|_| (404, json!({ "error": "no such flow" }))));
     let err = run(&fake.url, &["get-flow", "f1"]).0.unwrap_err();
-    let text = format!("{err:#}");
-    assert!(
-        text.contains("404") && text.contains("no such flow"),
-        "{text}"
+    let text = fideslayer::http::report(&err);
+    let sent = fake.requests.lock().unwrap()[0]
+        .traceparent
+        .clone()
+        .unwrap();
+    let trace = sent.split('-').nth(1).unwrap();
+    assert_eq!(trace.len(), 32);
+    assert_eq!(
+        text,
+        format!("404 Not Found: no such flow (trace code: {trace})")
     );
 }
 

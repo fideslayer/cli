@@ -1,14 +1,45 @@
 //! The HTTP calls to FidesLayer. Every call has a timeout.
 
+use std::sync::OnceLock;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
 use serde_json::{Map, Value};
+use ureq::http::{Request, Response};
+use ureq::middleware::MiddlewareNext;
 use ureq::tls::{RootCerts, TlsConfig};
+use ureq::{Body, SendBody};
+
+use crate::error::Error;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// API commands also move artifacts and workspace exports.
 const API_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// One trace per run: the servers log it, so support can find a failed call.
+static TRACE: OnceLock<String> = OnceLock::new();
+
+fn trace(
+    mut request: Request<SendBody>,
+    next: MiddlewareNext,
+) -> Result<Response<Body>, ureq::Error> {
+    let mut id = [0; 16];
+    // No random bytes means no trace. The call itself still works.
+    if let (Ok(()), Ok(span)) = (getrandom::fill(&mut id), getrandom::u64()) {
+        let trace = TRACE.get_or_init(|| format!("{:032x}", u128::from_ne_bytes(id)));
+        if let Ok(value) = format!("00-{trace}-{span:016x}-01").parse() {
+            request.headers_mut().insert("traceparent", value);
+        }
+    }
+    next.handle(request)
+}
+
+/// The text of an error for the user, with the trace code when a call was made.
+pub fn report(err: &anyhow::Error) -> String {
+    match TRACE.get() {
+        Some(trace) => format!("{err:#} (trace code: {trace})"),
+        None => format!("{err:#}"),
+    }
+}
 
 /// A HTTP answer. A body that is not a JSON object reads as empty.
 #[derive(Debug)]
@@ -21,6 +52,7 @@ fn agent(timeout: Duration) -> ureq::Agent {
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .http_status_as_error(false)
+        .middleware(trace)
         // The system's certificates, and SSL_CERT_FILE: a cloud session's
         // proxy signs with its own authority.
         .tls_config(
@@ -32,13 +64,13 @@ fn agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::new_with_config(config)
 }
 
-fn finish(response: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Reply> {
-    let mut response = response.context("cannot reach FidesLayer")?;
+fn finish(response: Result<Response<Body>, ureq::Error>) -> Result<Reply, Error> {
+    let mut response = response.map_err(Error::Unreachable)?;
     let status = response.status().as_u16();
     let text = response
         .body_mut()
         .read_to_string()
-        .context("cannot read FidesLayer's answer")?;
+        .map_err(|source| Error::ReadAnswer { status, source })?;
     let body = match serde_json::from_str::<Value>(&text) {
         Ok(Value::Object(map)) => map,
         _ => Map::new(),
@@ -46,7 +78,7 @@ fn finish(response: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Re
     Ok(Reply { status, body })
 }
 
-pub fn get(url: &str, bearer: Option<&str>) -> Result<Reply> {
+pub fn get(url: &str, bearer: Option<&str>) -> Result<Reply, Error> {
     let mut request = agent(TIMEOUT).get(url);
     if let Some(token) = bearer {
         request = request.header("Authorization", &format!("Bearer {token}"));
@@ -54,11 +86,11 @@ pub fn get(url: &str, bearer: Option<&str>) -> Result<Reply> {
     finish(request.call())
 }
 
-pub fn post_json(url: &str, body: &Value) -> Result<Reply> {
+pub fn post_json(url: &str, body: &Value) -> Result<Reply, Error> {
     finish(agent(TIMEOUT).post(url).send_json(body))
 }
 
-pub fn post_form(url: &str, fields: &[(&str, &str)]) -> Result<Reply> {
+pub fn post_form(url: &str, fields: &[(&str, &str)]) -> Result<Reply, Error> {
     finish(agent(TIMEOUT).post(url).send_form(fields.iter().copied()))
 }
 
@@ -68,8 +100,8 @@ pub fn send(
     url: &str,
     bearer: &str,
     body: Option<&Value>,
-) -> Result<ureq::http::Response<ureq::Body>> {
-    let request = ureq::http::Request::builder()
+) -> anyhow::Result<Response<Body>> {
+    let request = Request::builder()
         .method(method)
         .uri(url)
         .header("Authorization", format!("Bearer {bearer}"));
@@ -83,5 +115,5 @@ pub fn send(
         // `()` would send an empty POST as a chunked body.
         None => agent.run(request.body("")?),
     }
-    .context("cannot reach FidesLayer")
+    .map_err(|err| Error::Unreachable(err).into())
 }

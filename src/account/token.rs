@@ -2,10 +2,11 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, sign_in_hint};
+use crate::error::Error;
 use crate::http;
 use crate::store;
 
@@ -27,9 +28,17 @@ pub fn now() -> f64 {
         .unwrap_or(0.0)
 }
 
-pub fn load(config: &Config) -> Option<Session> {
-    let value = store::load_json(&config.auth_path())?;
-    serde_json::from_value(value).ok()
+/// The stored sign-in. No file reads as `None`.
+pub fn load(config: &Config) -> Result<Option<Session>, Error> {
+    let path = config.auth_path();
+    let session = match store::load_json(&path) {
+        Ok(None) => return Ok(None),
+        Ok(Some(value)) => serde_json::from_value(value).ok(),
+        Err(Error::FileNotJson { .. }) => None,
+        Err(err) => return Err(err),
+    };
+    let hint = sign_in_hint();
+    session.map(Some).ok_or(Error::BadSignIn { path, hint })
 }
 
 pub fn save(config: &Config, session: &Session) -> Result<()> {
@@ -57,15 +66,15 @@ pub fn access_token(config: &Config) -> Result<String> {
     refresh(config, session)
 }
 
-fn current(config: &Config) -> Result<Session> {
-    load(config)
+fn current(config: &Config) -> Result<Session, Error> {
+    load(config)?
         .filter(|s| !s.access_token.is_empty())
-        .ok_or_else(|| anyhow!("signed out, {}", sign_in_hint()))
+        .ok_or_else(|| Error::SignedOut(sign_in_hint()))
 }
 
 fn refresh(config: &Config, mut session: Session) -> Result<String> {
     if session.refresh_token.is_empty() {
-        bail!("sign-in expired, {}", sign_in_hint());
+        return Err(Error::SignInExpired(sign_in_hint()).into());
     }
     let reply = http::post_form(
         &session.token_endpoint,
@@ -78,7 +87,9 @@ fn refresh(config: &Config, mut session: Session) -> Result<String> {
     let access = reply.body.get("access_token").and_then(|v| v.as_str());
     let access = match (reply.status, access) {
         (200, Some(token)) => token.to_owned(),
-        _ => bail!("sign-in expired, {}", sign_in_hint()),
+        (400 | 401 | 403, _) => return Err(Error::SignInExpired(sign_in_hint()).into()),
+        // The server failed, so the sign-in can still be good.
+        (status, _) => return Err(Error::RenewFailed { status }.into()),
     };
     if let Some(refresh) = reply.body.get("refresh_token").and_then(|v| v.as_str()) {
         session.refresh_token = refresh.to_owned();
@@ -101,6 +112,6 @@ pub struct StoredSignIn {
 
 impl merge_hook::TokenSource for StoredSignIn {
     fn token(&self) -> Result<String, String> {
-        access_token(&self.config).map_err(|err| format!("{err:#}"))
+        access_token(&self.config).map_err(|err| http::report(&err))
     }
 }

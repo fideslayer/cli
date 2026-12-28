@@ -92,7 +92,9 @@ fn login_stores_tokens_with_mode_0600() {
     let home = home(&fake.url);
     login::login(&home.config, &mut browser(challenge, None)).expect("login");
 
-    let saved = fideslayer::store::load_json(&home.config.auth_path()).unwrap();
+    let saved = fideslayer::store::load_json(&home.config.auth_path())
+        .unwrap()
+        .unwrap();
     assert_eq!(saved["access_token"], "at");
     assert_eq!(saved["refresh_token"], "rt");
     let mode = std::fs::metadata(home.config.auth_path())
@@ -120,7 +122,9 @@ fn expired_sign_in_is_refreshed_with_the_stored_refresh_token() {
     store_expired(&home.config, &fake.url);
     let token = fideslayer::account::token::access_token(&home.config).unwrap();
     assert_eq!(token, "refreshed");
-    let saved = fideslayer::store::load_json(&home.config.auth_path()).unwrap();
+    let saved = fideslayer::store::load_json(&home.config.auth_path())
+        .unwrap()
+        .unwrap();
     assert_eq!(saved["access_token"], "refreshed");
     assert_eq!(saved["refresh_token"], "rt");
 }
@@ -157,4 +161,22 @@ fn oauth_error_is_reported_before_a_state_mismatch() {
             .contains("sign-in was refused (access_denied)"),
         "{err}"
     );
+}
+
+#[test]
+fn a_failed_server_or_a_broken_file_does_not_read_as_signed_out() {
+    let fake = serve(Arc::new(|_| (503, json!({}))));
+    let home = home(&fake.url);
+    let error = || {
+        let err = fideslayer::account::token::access_token(&home.config).unwrap_err();
+        format!("{err:#}")
+    };
+    store_expired(&home.config, &fake.url);
+    assert!(error().contains("HTTP 503"), "{}", error());
+
+    for text in ["{broken", r#"{"expires_at": "secret"}"#] {
+        std::fs::write(home.config.auth_path(), text).unwrap();
+        assert!(error().contains("does not hold a sign-in"), "{}", error());
+        assert!(!error().contains("secret"), "{}", error());
+    }
 }

@@ -6,6 +6,7 @@ use clap::Command;
 use fideslayer::api;
 use fideslayer::commands::{hook, merge};
 use fideslayer::config::Config;
+use fideslayer::http;
 use serde_json::json;
 
 fn cli() -> anyhow::Result<Command> {
@@ -40,7 +41,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("fideslayer: {err:#}");
+            eprintln!("fideslayer: {}", http::report(&err));
             ExitCode::from(1)
         }
     }
