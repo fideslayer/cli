@@ -112,7 +112,7 @@ fn api_error(status: StatusCode, answer: String) -> Error {
         Some(message) => message.to_owned(),
         // Nothing, or the HTML page of a proxy.
         None if answer.trim().is_empty() || answer.trim_start().starts_with('<') => {
-            "FidesLayer gave no reason; try again in a minute".to_owned()
+            return Error::ApiNoReason(status);
         }
         None => answer,
     };

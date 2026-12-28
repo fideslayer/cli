@@ -98,6 +98,9 @@ pub enum Error {
         /// The code of this error in the server log.
         trace_id: Option<String>,
     },
+    /// The API answered with an error status and no reason in its answer.
+    #[error("{0}: FidesLayer gave no reason; try again in a minute")]
+    ApiNoReason(ureq::http::StatusCode),
 }
 
 impl Error {
