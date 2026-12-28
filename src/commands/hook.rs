@@ -1,22 +1,23 @@
 //! `fideslayer hook install`: put the hook in Claude Code, then sign in.
 
 use std::io::{self, Write};
-
-use anyhow::Result;
+use std::path::Path;
 
 use crate::account::login;
+use crate::commands::install;
 use crate::config::Config;
-use crate::install;
+use crate::error::Error;
 
-pub fn install(config: &Config) -> Result<()> {
-    let exe = std::env::current_exe()?;
+pub fn install(config: &Config) -> Result<(), Error> {
+    let exe = std::env::current_exe()
+        .map_err(Error::file("find", Path::new("the fideslayer program")))?;
     let settings = install::install(config, &exe)?;
     println!("Installed the hook in {}.", settings.display());
     sign_in(config)
 }
 
 /// Sign in again. Running `hook install` again is safe and does this too.
-pub fn sign_in(config: &Config) -> Result<()> {
+pub fn sign_in(config: &Config) -> Result<(), Error> {
     login::login(config, &mut |url| {
         println!("Sign in at this address if the browser does not open:\n{url}");
         let _ = webbrowser::open(url);

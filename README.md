@@ -2,10 +2,9 @@
 
 The FidesLayer command line. Source available.
 
-It has two commands for now:
-
 - `fideslayer hook install` adds the FidesLayer merge hook to Claude Code and signs you in.
 - `fideslayer merge check` is the hook itself. Claude Code runs it. You do not run it by hand.
+- Every other command calls one FidesLayer API operation. See [API commands](#api-commands).
 
 ## Install
 
@@ -195,12 +194,30 @@ agent's own hook. A command that hides `gh`, or an agent that edits its
 settings, is not stopped. Enforce rules that must hold with GitHub branch
 protection.
 
-## Layout for generated commands
+## API commands
 
-The commands above are written by hand, in `src/commands/`. Later, the commands
-for the FidesLayer registry will be generated from the registry `openapi.json`.
-Generated command modules go beside `src/commands/`, one module per API area.
-The hand-written commands stay as they are. The generator is not built yet.
+Each operation in the FidesLayer API is a command. Sign in first with
+`hook install`, or set `FIDESLAYER_ACCESS_TOKEN`.
+
+```sh
+fideslayer --help                      # all commands
+fideslayer create-system --help        # arguments and the body schema
+fideslayer list-workspaces
+fideslayer list-runs --system-id <id>
+fideslayer create-system --body '{"name": "Shop", "workspace_id": "<id>"}'
+fideslayer update-flow <flow_id> --body - < flow.json
+```
+
+The answer goes to stdout as the API sends it. On an error, the status, the
+message and a trace code go to stderr, and the exit code is 1. Give the trace
+code to support. Delete commands do not ask first.
+
+The commands come from `openapi.json` in the `registry` submodule, when the CLI
+runs. To get new API operations, move the submodule:
+
+```sh
+git submodule update --remote registry
+```
 
 ## Development
 

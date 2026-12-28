@@ -16,6 +16,7 @@ pub struct Req {
     pub path: String,
     pub query: String,
     pub auth: Option<String>,
+    pub traceparent: Option<String>,
     pub body: String,
 }
 
@@ -63,6 +64,7 @@ fn read_request(stream: &mut std::net::TcpStream) -> Option<Req> {
         None => (target.clone(), String::new()),
     };
     let mut auth = None;
+    let mut traceparent = None;
     let mut length = 0usize;
     loop {
         let mut header = String::new();
@@ -74,6 +76,7 @@ fn read_request(stream: &mut std::net::TcpStream) -> Option<Req> {
         if let Some((name, value)) = header.split_once(':') {
             match name.to_ascii_lowercase().as_str() {
                 "authorization" => auth = Some(value.trim().to_owned()),
+                "traceparent" => traceparent = Some(value.trim().to_owned()),
                 "content-length" => length = value.trim().parse().unwrap_or(0),
                 _ => {}
             }
@@ -86,6 +89,7 @@ fn read_request(stream: &mut std::net::TcpStream) -> Option<Req> {
         path,
         query,
         auth,
+        traceparent,
         body: String::from_utf8_lossy(&body).into_owned(),
     })
 }

@@ -1,10 +1,10 @@
 //! The FidesLayer command line. Hand-written commands live in `commands`.
-//! Generated command modules (from the registry openapi.json) go beside
-//! `commands`, one module per API area, when that generator exists.
+//! `api` builds the other commands from the registry `openapi.json`.
 
 pub mod account;
+pub mod api;
 pub mod commands;
 pub mod config;
+pub mod error;
 pub mod http;
-pub mod install;
 pub mod store;

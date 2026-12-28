@@ -1,50 +1,77 @@
-//! `fideslayer`: `hook install` and `merge check`.
+//! `fideslayer`: `hook install`, `merge check` and the generated API commands.
 
 use std::process::ExitCode;
 
+use clap::Command;
+use fideslayer::api;
 use fideslayer::commands::{hook, merge};
 use fideslayer::config::Config;
+use fideslayer::error::Error;
+use fideslayer::http;
 use serde_json::json;
 
-const USAGE: &str = "usage: fideslayer hook install\n       fideslayer merge check\n";
+fn cli() -> Command {
+    let group = |name: &'static str, about: &'static str, command: Command| {
+        Command::new(name)
+            .about(about)
+            .subcommand_required(true)
+            .subcommand(command)
+    };
+    Command::new("fideslayer")
+        .about("The FidesLayer command line")
+        .version(env!("CARGO_PKG_VERSION"))
+        .subcommand_required(true)
+        .subcommand(group(
+            "hook",
+            "The Claude Code merge hook",
+            Command::new("install").about("Install the hook and sign in"),
+        ))
+        .subcommand(group(
+            "merge",
+            "The merge check",
+            Command::new("check").about("Decide on a Claude Code event from stdin"),
+        ))
+        .subcommands(api::commands())
+}
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    if matches!(words.as_slice(), ["--help"] | ["-h"]) {
-        print!("{USAGE}");
-        return ExitCode::SUCCESS;
+    // The hook must not depend on the generated commands.
+    if std::env::args().skip(1).eq(["merge", "check"]) {
+        return merge_check();
     }
-    if !matches!(words.as_slice(), ["hook", "install"] | ["merge", "check"]) {
-        eprint!("{USAGE}");
-        return ExitCode::from(2);
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("fideslayer: {}", http::report(err));
+            ExitCode::from(1)
+        }
     }
-    let config = match Config::from_env() {
-        Ok(config) => config,
+}
+
+fn run() -> Result<(), Error> {
+    let matches = cli().get_matches();
+    let config = Config::from_env()?;
+    match matches.subcommand() {
+        // `merge check` never gets here, so `hook` is `hook install`.
+        Some(("hook", _)) => hook::install(&config),
+        Some((name, args)) => api::run(&config, name, args, &mut std::io::stdout()),
+        None => unreachable!("clap requires a command"),
+    }
+}
+
+fn merge_check() -> ExitCode {
+    match Config::from_env() {
+        Ok(config) => merge::check(&config),
         // The hook must never fail open: a broken setup blocks the merge.
-        Err(err) if words == ["merge", "check"] => {
-            let reason = format!("fideslayer: {err:#}");
+        Err(err) => {
+            let reason = format!("fideslayer: {err}");
             let decision = json!({ "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
                 "permissionDecisionReason": reason,
             }});
             println!("{decision}");
-            return ExitCode::SUCCESS;
-        }
-        Err(err) => {
-            eprintln!("fideslayer: {err:#}");
-            return ExitCode::from(1);
-        }
-    };
-    if words == ["merge", "check"] {
-        return merge::check(&config);
-    }
-    match hook::install(&config) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(err) => {
-            eprintln!("fideslayer: {err:#}");
-            ExitCode::from(1)
+            ExitCode::SUCCESS
         }
     }
 }

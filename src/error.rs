@@ -1,0 +1,112 @@
+//! The errors a user of the CLI can meet. Each one says what to do next.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use crate::config::{SIGN_IN_HINT, TOKEN_VAR, sign_in_hint};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{0} is not set; set it to your home folder")]
+    NoHome(&'static str),
+    /// Holds no source: the value is a secret.
+    #[error("{} is not valid text; set it again", TOKEN_VAR)]
+    TokenNotText,
+    #[error("signed out, {0}")]
+    SignedOut(&'static str),
+    #[error("sign-in expired, {0}")]
+    SignInExpired(&'static str),
+    #[error("cannot renew the sign-in (HTTP {status}); try again in a minute")]
+    RenewFailed { status: u16 },
+    /// Holds no source: it could quote a token.
+    #[error("{} does not hold a sign-in, {hint}", path.display())]
+    BadSignIn { path: PathBuf, hint: &'static str },
+    #[error("cannot {action} {}; check your rights to it and the free disk space", path.display())]
+    File {
+        action: &'static str,
+        path: PathBuf,
+        source: io::Error,
+    },
+    #[error("{} is not valid JSON; fix it, then try again", path.display())]
+    FileNotJson {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    #[error(
+        "{part} in Claude Code's settings.json ($CLAUDE_CONFIG_DIR or ~/.claude) is not {kind}; fix it, then try again"
+    )]
+    BadSettings {
+        part: &'static str,
+        kind: &'static str,
+    },
+    #[error("{step} returned HTTP {status}; try again in a minute")]
+    SignInHttp { step: &'static str, status: u16 },
+    #[error("the sign-in answer has no {0}; try again in a minute")]
+    MissingInAnswer(&'static str),
+    #[error("the sign-in address is not valid; try again in a minute")]
+    BadSignInAddress(#[source] url::ParseError),
+    #[error("cannot receive the sign-in from the browser; try again")]
+    Callback(#[source] io::Error),
+    #[error("sign-in timed out, {}", SIGN_IN_HINT)]
+    SignInTimedOut,
+    #[error("sign-in was refused ({0}), {hint}", hint = SIGN_IN_HINT)]
+    SignInRefused(String),
+    #[error("sign-in state did not match, {}", SIGN_IN_HINT)]
+    StateMismatch,
+    #[error("sign-in returned no authorization code, {}", SIGN_IN_HINT)]
+    NoCode,
+    #[error("cannot read random bytes ({0}); try again")]
+    NoRandom(getrandom::Error),
+    #[error("the sign-in token is damaged, {}", sign_in_hint())]
+    BadRequest(#[source] ureq::http::Error),
+    #[error("FidesLayer did not answer in time; try again")]
+    TimedOut(#[source] ureq::Error),
+    #[error("cannot reach FidesLayer; check your network, then try again")]
+    Unreachable(#[source] ureq::Error),
+    #[error("the call to FidesLayer failed; try again in a minute")]
+    CallFailed(#[source] ureq::Error),
+    #[error("cannot read FidesLayer's answer (HTTP {status}); try again")]
+    ReadAnswer { status: u16, source: ureq::Error },
+    #[error("cannot copy FidesLayer's answer to the output; it is not complete")]
+    CopyAnswer(#[source] io::Error),
+    #[error("an id cannot be empty, `.` or `..`; give the full id")]
+    BadId,
+    #[error("the body is not valid JSON; fix it, then try again")]
+    BodyNotJson(#[source] serde_json::Error),
+    /// The API answered with an error status and its own message.
+    #[error("{status}: {message}")]
+    Api {
+        status: ureq::http::StatusCode,
+        message: String,
+        /// The code of this error in the server log.
+        trace_id: Option<String>,
+    },
+}
+
+impl Error {
+    /// For `map_err` on a file operation: `action` completes "cannot ...".
+    pub fn file(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Self {
+        let path = path.to_owned();
+        move |source| Self::File {
+            action,
+            path,
+            source,
+        }
+    }
+}
+
+impl From<ureq::Error> for Error {
+    fn from(err: ureq::Error) -> Self {
+        use ureq::Error as E;
+        match err {
+            E::Timeout(_) => Self::TimedOut(err),
+            E::Io(_)
+            | E::HostNotFound
+            | E::ConnectionFailed
+            | E::ConnectProxyFailed(_)
+            | E::Tls(_)
+            | E::Rustls(_) => Self::Unreachable(err),
+            _ => Self::CallFailed(err),
+        }
+    }
+}
