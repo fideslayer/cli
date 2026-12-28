@@ -2,6 +2,7 @@
 //! Only the hook entry this tool owns is added or removed.
 
 use std::fs::{self, DirBuilder};
+use std::io;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -63,7 +64,7 @@ fn replace_binary(tmp: &Path, dst: &Path) -> Result<(), Error> {
     let mut old = dst.as_os_str().to_owned();
     old.push(".old");
     let old = PathBuf::from(old);
-    let _ = fs::remove_file(&old);
+    remove_old(&old);
     let moved = dst.exists();
     if moved {
         fs::rename(dst, &old).map_err(Error::file("replace", dst))?;
@@ -79,8 +80,20 @@ fn replace_binary(tmp: &Path, dst: &Path) -> Result<(), Error> {
         }
         return Err(Error::file("replace", dst)(source));
     }
-    let _ = fs::remove_file(&old);
+    remove_old(&old);
     Ok(())
+}
+
+/// Windows keeps a running program locked, so a failed removal only warns.
+fn remove_old(old: &Path) {
+    if let Err(err) = fs::remove_file(old)
+        && err.kind() != io::ErrorKind::NotFound
+    {
+        eprintln!(
+            "fideslayer: cannot remove the old program {} ({err}); delete it by hand",
+            old.display()
+        );
+    }
 }
 
 /// The binary path as the hook command writes it. Windows uses forward slashes.
