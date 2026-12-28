@@ -3,7 +3,6 @@
 
 use std::io;
 
-use anyhow::Result;
 use clap::{Arg, ArgMatches, Command};
 use serde_json::Value;
 use url::Url;
@@ -28,6 +27,10 @@ struct Operation {
     path: String,
     /// The OpenAPI operation object.
     spec: Value,
+}
+
+fn spec() -> Value {
+    serde_json::from_str(SPEC).expect("a test parses this same text")
 }
 
 fn operations(spec: &Value) -> impl Iterator<Item = Operation> {
@@ -62,9 +65,9 @@ fn segment(value: &str) -> Result<String, Error> {
 }
 
 /// Every command, sorted as in the spec.
-pub fn commands() -> Result<Vec<Command>> {
-    let spec: Value = serde_json::from_str(SPEC)?;
-    Ok(operations(&spec).map(|op| command(&spec, &op)).collect())
+pub fn commands() -> Vec<Command> {
+    let spec = spec();
+    operations(&spec).map(|op| command(&spec, &op)).collect()
 }
 
 fn command(root: &Value, op: &Operation) -> Command {
@@ -101,15 +104,28 @@ fn command(root: &Value, op: &Operation) -> Command {
     command
 }
 
+/// The reason in an error answer: its JSON `error`, or else its own text.
+fn reason(answer: String) -> String {
+    let json: Value = serde_json::from_str(&answer).unwrap_or_default();
+    match json["error"].as_str() {
+        Some(message) => message.to_owned(),
+        // Nothing, or the HTML page of a proxy.
+        None if answer.trim().is_empty() || answer.trim_start().starts_with('<') => {
+            "FidesLayer gave no reason; try again in a minute".to_owned()
+        }
+        None => answer,
+    }
+}
+
 /// Call the operation behind the command `name` and copy the answer to stdout.
-pub fn run(config: &Config, name: &str, args: &ArgMatches) -> Result<()> {
-    let spec: Value = serde_json::from_str(SPEC)?;
+pub fn run(config: &Config, name: &str, args: &ArgMatches) -> Result<(), Error> {
+    let spec = spec();
     let op = operations(&spec)
         .find(|op| op.command == name)
         .expect("clap accepts only the commands of the spec");
     let value = |name: &str| args.get_one::<String>(name);
 
-    let mut url = Url::parse(&config.registry_url)?;
+    let mut url = Url::parse(&config.registry_url).expect("the registry address is a URL");
     for part in op.path.split('/').skip(1) {
         let name = part.strip_prefix('{').and_then(|p| p.strip_suffix('}'));
         let part = match name {
@@ -144,9 +160,8 @@ pub fn run(config: &Config, name: &str, args: &ArgMatches) -> Result<()> {
                 status: status.as_u16(),
                 source,
             })?;
-        let json: Value = serde_json::from_str(&answer).unwrap_or_default();
-        let message = json["error"].as_str().map_or(answer, str::to_owned);
-        return Err(Error::Api { status, message }.into());
+        let message = reason(answer);
+        return Err(Error::Api { status, message });
     }
     io::copy(&mut response.body_mut().as_reader(), &mut io::stdout()).map_err(Error::CopyAnswer)?;
     Ok(())
@@ -158,11 +173,23 @@ mod tests {
 
     #[test]
     fn every_operation_becomes_one_valid_command() {
-        let commands = commands().unwrap();
+        let commands = commands();
         // One method object per operationId in the file, less the skipped ones.
         assert_eq!(commands.len(), SPEC.matches("\"operationId\"").count() - 3);
         // Panics on a duplicate name or a bad argument.
         Command::new("test").subcommands(commands).debug_assert();
+    }
+
+    #[test]
+    fn an_error_answer_always_gives_a_reason() {
+        for (answer, text) in [
+            (r#"{"error":"no such flow"}"#, "no such flow"),
+            ("missing field `name`", "missing field `name`"),
+            ("", "gave no reason"),
+            ("<html>502</html>", "gave no reason"),
+        ] {
+            assert!(reason(answer.to_owned()).contains(text), "{answer:?}");
+        }
     }
 
     #[test]

@@ -23,18 +23,21 @@ fn trace(
     next: MiddlewareNext,
 ) -> Result<Response<Body>, ureq::Error> {
     let mut id = [0; 16];
-    // No random bytes means no trace. The call itself still works.
-    if let (Ok(()), Ok(span)) = (getrandom::fill(&mut id), getrandom::u64()) {
-        let trace = TRACE.get_or_init(|| format!("{:032x}", u128::from_ne_bytes(id)));
-        if let Ok(value) = format!("00-{trace}-{span:016x}-01").parse() {
+    match getrandom::fill(&mut id).and_then(|()| getrandom::u64()) {
+        Ok(span) => {
+            let trace = TRACE.get_or_init(|| format!("{:032x}", u128::from_ne_bytes(id)));
+            let value = format!("00-{trace}-{span:016x}-01");
+            let value = value.parse().expect("hex digits are a valid header");
             request.headers_mut().insert("traceparent", value);
         }
+        Err(err) => eprintln!("fideslayer: this call has no trace code ({err})"),
     }
     next.handle(request)
 }
 
 /// The text of an error for the user, with the trace code when a call was made.
-pub fn report(err: &anyhow::Error) -> String {
+pub fn report(err: Error) -> String {
+    let err = anyhow::Error::from(err); // Its `{:#}` adds each source.
     match TRACE.get() {
         Some(trace) => format!("{err:#} (trace code: {trace})"),
         None => format!("{err:#}"),
@@ -65,7 +68,7 @@ fn agent(timeout: Duration) -> ureq::Agent {
 }
 
 fn finish(response: Result<Response<Body>, ureq::Error>) -> Result<Reply, Error> {
-    let mut response = response.map_err(Error::Unreachable)?;
+    let mut response = response?;
     let status = response.status().as_u16();
     let text = response
         .body_mut()
@@ -100,20 +103,18 @@ pub fn send(
     url: &str,
     bearer: &str,
     body: Option<&Value>,
-) -> anyhow::Result<Response<Body>> {
+) -> Result<Response<Body>, Error> {
     let request = Request::builder()
         .method(method)
         .uri(url)
         .header("Authorization", format!("Bearer {bearer}"));
-    let agent = agent(API_TIMEOUT);
-    match body {
-        Some(body) => agent.run(
-            request
-                .header("Content-Type", "application/json")
-                .body(body.to_string())?,
-        ),
+    let request = match body {
+        Some(body) => request
+            .header("Content-Type", "application/json")
+            .body(body.to_string()),
         // `()` would send an empty POST as a chunked body.
-        None => agent.run(request.body("")?),
+        None => request.body(String::new()),
     }
-    .map_err(|err| Error::Unreachable(err).into())
+    .map_err(Error::BadRequest)?;
+    Ok(agent(API_TIMEOUT).run(request)?)
 }

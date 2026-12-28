@@ -8,7 +8,6 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
 use tempfile::TempPath;
 
@@ -19,10 +18,7 @@ pub fn load_json(path: &Path) -> Result<Option<Value>, Error> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => {
-            let path = path.to_owned();
-            return Err(Error::ReadFile { path, source });
-        }
+        Err(err) => return Err(Error::file("read", path)(err)),
     };
     serde_json::from_slice(&bytes).map_err(|source| {
         let path = path.to_owned();
@@ -46,32 +42,38 @@ pub fn file_mode(path: &Path) -> u32 {
 }
 
 /// Write `value` to `path` atomically with `mode`. Creates the folder as `0700`.
-pub fn save_json(path: &Path, value: &Value, mode: u32) -> Result<()> {
+pub fn save_json(path: &Path, value: &Value, mode: u32) -> Result<(), Error> {
     // A symlink keeps pointing at its target: write the target, not the link.
     let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let dir = path.parent().context("path has no folder")?;
+    let dir = path.parent().expect("the path names a file");
     let mut dir_builder = DirBuilder::new();
     dir_builder.recursive(true);
     #[cfg(unix)]
     dir_builder.mode(0o700);
-    dir_builder.create(dir)?;
-    let name = path.file_name().context("path has no file name")?;
+    dir_builder
+        .create(dir)
+        .map_err(Error::file("create", dir))?;
+    let name = path.file_name().expect("the path names a file");
     let prefix = format!("{}.", name.to_string_lossy());
     // Removed on drop, so a failed save leaves no copy of the content behind.
     let mut tmp = tempfile::Builder::new()
         .prefix(&prefix)
         .suffix(".tmp")
-        .tempfile_in(dir)?;
-    tmp.write_all(format!("{}\n", serde_json::to_string_pretty(value)?).as_bytes())?;
+        .tempfile_in(dir)
+        .map_err(Error::file("write in", dir))?;
+    tmp.write_all(format!("{value:#}\n").as_bytes())
+        .map_err(Error::file("write", path))?;
     #[cfg(unix)]
     tmp.as_file()
-        .set_permissions(fs::Permissions::from_mode(mode))?;
+        .set_permissions(fs::Permissions::from_mode(mode))
+        .map_err(Error::file("set the mode of", path))?;
     #[cfg(not(unix))]
     let _ = mode;
     // The content must be on disk before the rename, or a crash can leave an empty file.
-    tmp.as_file().sync_all()?;
-    rename_into_place(tmp.into_temp_path(), path)?;
-    Ok(())
+    tmp.as_file()
+        .sync_all()
+        .map_err(Error::file("write", path))?;
+    rename_into_place(tmp.into_temp_path(), path).map_err(Error::file("replace", path))
 }
 
 /// Rename `tmp` over `path`. On Windows, retry for up to 10 more tries, 50 ms apart:
@@ -90,13 +92,13 @@ fn rename_into_place(mut tmp: TempPath, path: &Path) -> std::io::Result<()> {
 
 /// Read Claude Code settings. A missing file is an empty object. Invalid JSON
 /// is an error, so the file is never overwritten.
-pub fn read_settings(path: &Path) -> Result<Map<String, Value>> {
+pub fn read_settings(path: &Path) -> Result<Map<String, Value>, Error> {
     match load_json(path)? {
         None => Ok(Map::new()),
         Some(Value::Object(map)) => Ok(map),
-        _ => bail!(
-            "{} is not a valid JSON object; fix it, then install again",
-            path.display()
-        ),
+        _ => Err(Error::BadSettings {
+            part: "the top level",
+            kind: "an object",
+        }),
     }
 }

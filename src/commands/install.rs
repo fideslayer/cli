@@ -2,14 +2,15 @@
 //! Only the hook entry this tool owns is added or removed.
 
 use std::fs::{self, DirBuilder};
+use std::io;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
 use serde_json::{Map, Value, json};
 
 use crate::config::Config;
+use crate::error::Error;
 use crate::store;
 
 /// The subcommand the hook runs. Its arguments are fixed by this crate.
@@ -19,22 +20,25 @@ const MATCHER: &str = "Bash|Monitor|mcp__.*(merge_pull_request|enable_pr_auto_me
 
 /// Copy `exe` into place and add one `PreToolUse` entry for it, replacing any older entry of ours.
 /// Returns the settings file that changed.
-pub fn install(config: &Config, exe: &Path) -> Result<PathBuf> {
+pub fn install(config: &Config, exe: &Path) -> Result<PathBuf, Error> {
     let dst = config.binary_path();
     if fs::canonicalize(exe).ok() != fs::canonicalize(&dst).ok() {
         let mut dir_builder = DirBuilder::new();
         dir_builder.recursive(true);
         #[cfg(unix)]
         dir_builder.mode(0o700);
-        dir_builder.create(&config.state_dir)?;
+        dir_builder
+            .create(&config.state_dir)
+            .map_err(Error::file("create", &config.state_dir))?;
         let tmp = config
             .state_dir
             .join(format!("fideslayer.{}.tmp", std::process::id()));
-        fs::copy(exe, &tmp)?;
-        replace_binary(&tmp, &dst)?;
+        fs::copy(exe, &tmp).map_err(Error::file("write", &tmp))?;
+        replace_binary(&tmp, &dst).map_err(Error::file("replace", &dst))?;
     }
     #[cfg(unix)]
-    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755))?;
+    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755))
+        .map_err(Error::file("set the mode of", &dst))?;
 
     let path = config.settings_path();
     let mut settings = store::read_settings(&path)?;
@@ -51,7 +55,7 @@ pub fn install(config: &Config, exe: &Path) -> Result<PathBuf> {
 
 /// Put `tmp` at `dst`. Unix renames over the target. Windows cannot overwrite or
 /// delete a running `.exe`, but it can rename one, so the old file moves aside first.
-fn replace_binary(tmp: &Path, dst: &Path) -> Result<()> {
+fn replace_binary(tmp: &Path, dst: &Path) -> io::Result<()> {
     if !cfg!(windows) {
         // Rename over the target: an overwrite in place keeps the old signature on macOS.
         fs::rename(tmp, dst)?;
@@ -66,7 +70,7 @@ fn replace_binary(tmp: &Path, dst: &Path) -> Result<()> {
     }
     if let Err(err) = fs::rename(tmp, dst) {
         let _ = fs::rename(&old, dst);
-        return Err(err.into());
+        return Err(err);
     }
     let _ = fs::remove_file(&old);
     Ok(())
@@ -84,7 +88,7 @@ fn hook_path(path: &Path) -> String {
 
 /// Remove only this tool's hook entries. Returns the settings file, or `None`
 /// when no settings file exists.
-pub fn uninstall(config: &Config) -> Result<Option<PathBuf>> {
+pub fn uninstall(config: &Config) -> Result<Option<PathBuf>, Error> {
     let path = config.settings_path();
     if !path.exists() {
         return Ok(None);
@@ -102,18 +106,24 @@ pub fn uninstall(config: &Config) -> Result<Option<PathBuf>> {
     Ok(Some(path))
 }
 
-fn pre_tool_use(settings: &Map<String, Value>) -> Result<Vec<Value>> {
+fn pre_tool_use(settings: &Map<String, Value>) -> Result<Vec<Value>, Error> {
     match settings.get("hooks").and_then(|h| h.get("PreToolUse")) {
         None => Ok(Vec::new()),
         Some(Value::Array(list)) => Ok(list.clone()),
-        Some(_) => bail!("hooks.PreToolUse in settings.json is not a list; fix it, then try again"),
+        Some(_) => Err(Error::BadSettings {
+            part: "hooks.PreToolUse",
+            kind: "a list",
+        }),
     }
 }
 
-fn set_pre_tool_use(settings: &mut Map<String, Value>, pre: Vec<Value>) -> Result<()> {
+fn set_pre_tool_use(settings: &mut Map<String, Value>, pre: Vec<Value>) -> Result<(), Error> {
     let hooks = settings.entry("hooks").or_insert_with(|| json!({}));
     let Some(map) = hooks.as_object_mut() else {
-        bail!("hooks in settings.json is not an object; fix it, then try again");
+        return Err(Error::BadSettings {
+            part: "hooks",
+            kind: "an object",
+        });
     };
     map.insert("PreToolUse".to_owned(), Value::Array(pre));
     Ok(())

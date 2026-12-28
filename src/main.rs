@@ -6,17 +6,18 @@ use clap::Command;
 use fideslayer::api;
 use fideslayer::commands::{hook, merge};
 use fideslayer::config::Config;
+use fideslayer::error::Error;
 use fideslayer::http;
 use serde_json::json;
 
-fn cli() -> anyhow::Result<Command> {
+fn cli() -> Command {
     let group = |name: &'static str, about: &'static str, command: Command| {
         Command::new(name)
             .about(about)
             .subcommand_required(true)
             .subcommand(command)
     };
-    Ok(Command::new("fideslayer")
+    Command::new("fideslayer")
         .about("The FidesLayer command line")
         .version(env!("CARGO_PKG_VERSION"))
         .subcommand_required(true)
@@ -30,7 +31,7 @@ fn cli() -> anyhow::Result<Command> {
             "The merge check",
             Command::new("check").about("Decide on a Claude Code event from stdin"),
         ))
-        .subcommands(api::commands()?))
+        .subcommands(api::commands())
 }
 
 fn main() -> ExitCode {
@@ -41,14 +42,14 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("fideslayer: {}", http::report(&err));
+            eprintln!("fideslayer: {}", http::report(err));
             ExitCode::from(1)
         }
     }
 }
 
-fn run() -> anyhow::Result<()> {
-    let matches = cli()?.get_matches();
+fn run() -> Result<(), Error> {
+    let matches = cli().get_matches();
     let config = Config::from_env()?;
     match matches.subcommand() {
         // `merge check` never gets here, so `hook` is `hook install`.
@@ -63,7 +64,7 @@ fn merge_check() -> ExitCode {
         Ok(config) => merge::check(&config),
         // The hook must never fail open: a broken setup blocks the merge.
         Err(err) => {
-            let reason = format!("fideslayer: {err:#}");
+            let reason = format!("fideslayer: {err}");
             let decision = json!({ "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",

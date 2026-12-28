@@ -2,7 +2,6 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, sign_in_hint};
@@ -41,13 +40,14 @@ pub fn load(config: &Config) -> Result<Option<Session>, Error> {
     session.map(Some).ok_or(Error::BadSignIn { path, hint })
 }
 
-pub fn save(config: &Config, session: &Session) -> Result<()> {
-    store::save_json(&config.auth_path(), &serde_json::to_value(session)?, 0o600)
+pub fn save(config: &Config, session: &Session) -> Result<(), Error> {
+    let value = serde_json::to_value(session).expect("a session is plain data");
+    store::save_json(&config.auth_path(), &value, 0o600)
 }
 
 /// Return a usable access token, refreshing it when it expires within a minute.
 /// The token is never printed.
-pub fn access_token(config: &Config) -> Result<String> {
+pub fn access_token(config: &Config) -> Result<String, Error> {
     if let Some(token) = &config.access_token {
         return Ok(token.clone());
     }
@@ -56,8 +56,9 @@ pub fn access_token(config: &Config) -> Result<String> {
         return Ok(session.access_token);
     }
     // Parallel hooks must not refresh at once: the refresh token may rotate.
-    let lock = std::fs::File::create(config.state_dir.join("auth.json.lock"))?;
-    lock.lock()?;
+    let path = config.state_dir.join("auth.json.lock");
+    let lock = std::fs::File::create(&path).map_err(Error::file("create", &path))?;
+    lock.lock().map_err(Error::file("lock", &path))?;
     // Another process may have refreshed while this one waited for the lock.
     let session = current(config)?;
     if session.expires_at > now() + 60.0 {
@@ -72,9 +73,9 @@ fn current(config: &Config) -> Result<Session, Error> {
         .ok_or_else(|| Error::SignedOut(sign_in_hint()))
 }
 
-fn refresh(config: &Config, mut session: Session) -> Result<String> {
+fn refresh(config: &Config, mut session: Session) -> Result<String, Error> {
     if session.refresh_token.is_empty() {
-        return Err(Error::SignInExpired(sign_in_hint()).into());
+        return Err(Error::SignInExpired(sign_in_hint()));
     }
     let reply = http::post_form(
         &session.token_endpoint,
@@ -87,9 +88,9 @@ fn refresh(config: &Config, mut session: Session) -> Result<String> {
     let access = reply.body.get("access_token").and_then(|v| v.as_str());
     let access = match (reply.status, access) {
         (200, Some(token)) => token.to_owned(),
-        (400 | 401 | 403, _) => return Err(Error::SignInExpired(sign_in_hint()).into()),
+        (400 | 401 | 403, _) => return Err(Error::SignInExpired(sign_in_hint())),
         // The server failed, so the sign-in can still be good.
-        (status, _) => return Err(Error::RenewFailed { status }.into()),
+        (status, _) => return Err(Error::RenewFailed { status }),
     };
     if let Some(refresh) = reply.body.get("refresh_token").and_then(|v| v.as_str()) {
         session.refresh_token = refresh.to_owned();
@@ -112,6 +113,6 @@ pub struct StoredSignIn {
 
 impl merge_hook::TokenSource for StoredSignIn {
     fn token(&self) -> Result<String, String> {
-        access_token(&self.config).map_err(|err| http::report(&err))
+        access_token(&self.config).map_err(http::report)
     }
 }

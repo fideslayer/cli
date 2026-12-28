@@ -1,17 +1,18 @@
-//! The generated commands send the request that the spec describes.
+//! The binary, and the request that each command from the spec sends.
 
 mod support;
 
 use std::process::{Command, Output};
 use std::sync::Arc;
 
+use fideslayer::error::Error;
 use serde_json::json;
 
-fn run(base: &str, args: &[&str]) -> (anyhow::Result<()>, support::Home) {
+fn run(base: &str, args: &[&str]) -> (Result<(), Error>, support::Home) {
     let home = support::home(base);
     support::sign_in(&home.config, base);
     let matches = clap::Command::new("fideslayer")
-        .subcommands(fideslayer::api::commands().unwrap())
+        .subcommands(fideslayer::api::commands())
         .try_get_matches_from([&["fideslayer"], args].concat())
         .unwrap();
     let (name, args) = matches.subcommand().unwrap();
@@ -72,7 +73,7 @@ fn sends_path_query_and_body() {
 fn an_error_shows_the_message_and_the_trace_code_that_was_sent() {
     let fake = support::serve(Arc::new(|_| (404, json!({ "error": "no such flow" }))));
     let err = run(&fake.url, &["get-flow", "f1"]).0.unwrap_err();
-    let text = fideslayer::http::report(&err);
+    let text = fideslayer::http::report(err);
     let sent = fake.requests.lock().unwrap()[0]
         .traceparent
         .clone()
@@ -94,5 +95,16 @@ fn bad_usage_exits_2() {
         &["merge"],
     ] {
         assert_eq!(binary(args).status.code(), Some(2), "{args:?}");
+    }
+}
+
+/// `nix run` relies on this.
+#[test]
+fn help_exits_zero() {
+    for flag in ["--help", "-h"] {
+        let out = binary(&[flag]);
+        assert!(out.status.success(), "{flag} exit: {:?}", out.status);
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert!(stdout.contains("Usage: fideslayer"), "{flag}: {stdout}");
     }
 }

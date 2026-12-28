@@ -1,12 +1,11 @@
 //! OAuth sign-in with a loopback callback, PKCE (S256) and a checked state.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Value, json};
@@ -14,36 +13,40 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::account::token::{self, Session};
-use crate::config::{Config, SIGN_IN_HINT};
+use crate::config::Config;
+use crate::error::Error;
 use crate::http;
 
 const CALLBACK_WAIT: Duration = Duration::from_secs(300);
 
 /// Run the sign-in. `open` receives the authorization address; the caller
 /// shows it and opens the browser.
-pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<()> {
+pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
     let meta = http::get(
         &format!("{}/.well-known/oauth-authorization-server", config.mcp_url),
         None,
     )?;
     if meta.status != 200 {
-        bail!("sign-in metadata returned HTTP {}", meta.status);
+        return Err(Error::SignInHttp {
+            step: "sign-in metadata",
+            status: meta.status,
+        });
     }
-    let endpoint = |key: &str| -> Result<String> {
+    let endpoint = |key: &'static str| {
         meta.body
             .get(key)
             .and_then(Value::as_str)
             .map(str::to_owned)
-            .ok_or_else(|| anyhow!("sign-in metadata has no {key}"))
+            .ok_or(Error::SignInMetadata(key))
     };
     let authorize = endpoint("authorization_endpoint")?;
     let token_endpoint = endpoint("token_endpoint")?;
     let register = endpoint("registration_endpoint")?;
 
-    let listener = TcpListener::bind("127.0.0.1:0").context("cannot open the callback port")?;
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(Error::Callback)?;
     let redirect = format!(
         "http://127.0.0.1:{}/callback",
-        listener.local_addr()?.port()
+        listener.local_addr().map_err(Error::Callback)?.port()
     );
     let registration = http::post_json(
         &register,
@@ -57,13 +60,18 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<()> {
     )?;
     let client_id = match registration.body.get("client_id").and_then(Value::as_str) {
         Some(id) if matches!(registration.status, 200 | 201) => id.to_owned(),
-        _ => bail!("client registration returned HTTP {}", registration.status),
+        _ => {
+            return Err(Error::SignInHttp {
+                step: "client registration",
+                status: registration.status,
+            });
+        }
     };
 
     let verifier = random_token(64)?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     let state = random_token(24)?;
-    let mut url = Url::parse(&authorize).context("bad authorization endpoint")?;
+    let mut url = Url::parse(&authorize).map_err(Error::BadSignInAddress)?;
     url.query_pairs_mut()
         .append_pair("response_type", "code")
         .append_pair("client_id", &client_id)
@@ -73,16 +81,16 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<()> {
         .append_pair("state", &state);
     open(url.as_str());
 
-    let params = wait_for_callback(&listener, CALLBACK_WAIT)?;
+    let params = wait_for_callback(&listener, CALLBACK_WAIT)
+        .map_err(Error::Callback)?
+        .ok_or(Error::SignInTimedOut)?;
     if let Some(error) = params.get("error") {
-        bail!("sign-in was refused ({error})");
+        return Err(Error::SignInRefused(error.clone()));
     }
     if params.get("state") != Some(&state) {
-        bail!("sign-in state did not match, {SIGN_IN_HINT}");
+        return Err(Error::StateMismatch);
     }
-    let code = params
-        .get("code")
-        .ok_or_else(|| anyhow!("sign-in returned no authorization code, {SIGN_IN_HINT}"))?;
+    let code = params.get("code").ok_or(Error::NoCode)?;
 
     let exchange = http::post_form(
         &token_endpoint,
@@ -116,39 +124,46 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<()> {
             };
             token::save(config, &session)
         }
-        _ => bail!("token exchange returned HTTP {}", exchange.status),
+        (status, _) => Err(Error::SignInHttp {
+            step: "token exchange",
+            status,
+        }),
     }
 }
 
-fn random_token(bytes: usize) -> Result<String> {
+fn random_token(bytes: usize) -> Result<String, Error> {
     let mut buf = vec![0u8; bytes];
-    getrandom::fill(&mut buf).map_err(|e| anyhow!("cannot read random bytes: {e}"))?;
+    getrandom::fill(&mut buf).map_err(Error::NoRandom)?;
     Ok(URL_SAFE_NO_PAD.encode(buf))
 }
 
 /// Wait for one `/callback` request. Other requests get a 404 and the wait goes on.
-fn wait_for_callback(listener: &TcpListener, wait: Duration) -> Result<HashMap<String, String>> {
+/// `None` means that none came in time.
+fn wait_for_callback(
+    listener: &TcpListener,
+    wait: Duration,
+) -> io::Result<Option<HashMap<String, String>>> {
     listener.set_nonblocking(true)?;
     let deadline = Instant::now() + wait;
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
                 if let Some(params) = answer(stream)? {
-                    return Ok(params);
+                    return Ok(Some(params));
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if Instant::now() >= deadline {
-                    bail!("sign-in timed out");
+                    return Ok(None);
                 }
                 sleep(Duration::from_millis(50));
             }
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(e),
         }
     }
 }
 
-fn answer(mut stream: TcpStream) -> Result<Option<HashMap<String, String>>> {
+fn answer(mut stream: TcpStream) -> io::Result<Option<HashMap<String, String>>> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut line = String::new();
@@ -173,7 +188,7 @@ fn answer(mut stream: TcpStream) -> Result<Option<HashMap<String, String>>> {
     }
 }
 
-fn respond(stream: &mut TcpStream, status: u16, body: &str) -> Result<()> {
+fn respond(stream: &mut TcpStream, status: u16, body: &str) -> io::Result<()> {
     let reason = if status == 200 { "OK" } else { "Not Found" };
     write!(
         stream,

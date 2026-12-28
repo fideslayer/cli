@@ -7,7 +7,7 @@ use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-use fideslayer::install;
+use fideslayer::commands::install;
 use serde_json::{Value, json};
 use support::*;
 
