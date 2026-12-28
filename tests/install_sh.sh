@@ -304,6 +304,27 @@ else
   skip "$name" "shasum not installed"
 fi
 
+name="pwsh: download failure names the step, next step and run code"
+if command -v pwsh >/dev/null 2>&1; then
+  case_start pwsh-download
+  status=0
+  # shellcheck disable=SC2016 # the $env: names are PowerShell, not sh
+  env -i PATH="$PATH" HOME="$case_dir" TMPDIR="$case_dir/tmp" INSTALL_PS1="$here/../install.ps1" \
+    pwsh -NoProfile -Command 'function Invoke-WebRequest { throw "no network" }
+try { Invoke-Expression (Get-Content -Raw $env:INSTALL_PS1) } catch { "$_"; exit 1 }' \
+    >"$log" 2>&1 || status=$?
+  if [ "$status" -ne 0 ] && grep -q 'no network' "$log" &&
+    grep -q 'Nothing was installed. Check the connection to github.com' "$log" &&
+    grep -q 'FL-INSTALL-DOWNLOAD' "$log" &&
+    grep -Eq '\[run [0-9]{8}T[0-9]{6}Z-[0-9]+\]' "$log"; then
+    pass "$name"
+  else
+    fail "$name" "status $status: $(cat "$log")"
+  fi
+else
+  skip "$name" "pwsh not installed"
+fi
+
 if [ "$failed" -ne 0 ]; then
   printf '%s install.sh test(s) failed\n' "$failed"
   exit 1

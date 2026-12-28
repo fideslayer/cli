@@ -8,27 +8,35 @@
 $name = 'fideslayer-x86_64-pc-windows-msvc.exe'
 $base = 'https://github.com/fideslayer/cli/releases/latest/download'
 
+# The run code goes into each error, so a report can name the run.
+$run = '{0}-{1}' -f [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ'), $PID
+function Stop-Install($id, $cause, $next) { throw "install.ps1: $cause $next ($id) [run $run]" }
+
 # A new, empty folder for the download.
 $dir = Join-Path ([IO.Path]::GetTempPath()) ('fideslayer-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
 $exe = Join-Path $dir $name
 $sum = "$exe.sha256"
 
-Invoke-WebRequest -UseBasicParsing -Uri "$base/$name" -OutFile $exe -ErrorAction Stop
-Invoke-WebRequest -UseBasicParsing -Uri "$base/$name.sha256" -OutFile $sum -ErrorAction Stop
+try {
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/$name" -OutFile $exe -ErrorAction Stop
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/$name.sha256" -OutFile $sum -ErrorAction Stop
+} catch {
+    Stop-Install 'FL-INSTALL-DOWNLOAD' "Cannot download $name from ${base}: $($_.Exception.Message.TrimEnd('.'))." 'Nothing was installed. Check the connection to github.com, then run the installer again.'
+}
 
 # Check the SHA256. The .sha256 file reads: "<hash>  <file name>".
 $expected = ((Get-Content -Path $sum -TotalCount 1) -split '\s+')[0].ToLower()
 $actual = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLower()
 if ($actual -ne $expected) {
-    throw "SHA256 mismatch for $name. Expected $expected, got $actual. Nothing was installed."
+    Stop-Install 'FL-INSTALL-CHECKSUM' "SHA256 mismatch for $name. Expected $expected, got $actual." 'Nothing was installed. Run the installer again.'
 }
 
 # Check the build provenance when gh is installed.
 if (Get-Command gh -ErrorAction SilentlyContinue) {
     & gh attestation verify $exe --repo fideslayer/cli
     if ($LASTEXITCODE -ne 0) {
-        throw "gh attestation verify failed for $name. Nothing was installed."
+        Stop-Install 'FL-INSTALL-PROVENANCE' "gh attestation verify failed for $name." 'Nothing was installed. Read the gh message above. If gh is not signed in, run gh auth login, then run the installer again.'
     }
 } else {
     Write-Host 'gh is not installed, so build provenance was not checked.'
@@ -36,7 +44,7 @@ if (Get-Command gh -ErrorAction SilentlyContinue) {
 
 & $exe hook install
 if ($LASTEXITCODE -ne 0) {
-    throw "hook install failed with exit code $LASTEXITCODE."
+    Stop-Install 'FL-INSTALL-HOOK' "hook install failed with exit code $LASTEXITCODE." 'Read the message above, then run the installer again.'
 }
 
 Remove-Item -Path $dir -Recurse -Force -ErrorAction SilentlyContinue
