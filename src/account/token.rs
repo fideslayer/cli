@@ -88,7 +88,7 @@ fn refresh(config: &Config, mut session: Session) -> Result<String, Error> {
     let access = reply.body.get("access_token").and_then(|v| v.as_str());
     let access = match (reply.status, access) {
         (200, Some(token)) => token.to_owned(),
-        (200, None) => return Err(Error::NoToken),
+        (200, None) => return Err(Error::MissingInAnswer("access_token")),
         (400 | 401 | 403, _) => return Err(Error::SignInExpired(sign_in_hint())),
         // The server failed, so the sign-in can still be good.
         (status, _) => return Err(Error::RenewFailed { status }),

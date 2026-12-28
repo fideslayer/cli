@@ -39,10 +39,8 @@ pub enum Error {
     },
     #[error("{step} returned HTTP {status}; try again in a minute")]
     SignInHttp { step: &'static str, status: u16 },
-    #[error("FidesLayer's answer has no sign-in token; try again in a minute")]
-    NoToken,
-    #[error("sign-in metadata has no {0}; try again in a minute")]
-    SignInMetadata(&'static str),
+    #[error("the sign-in answer has no {0}; try again in a minute")]
+    MissingInAnswer(&'static str),
     #[error("the sign-in address is not valid; try again in a minute")]
     BadSignInAddress(#[source] url::ParseError),
     #[error("cannot receive the sign-in from the browser; try again")]

@@ -37,7 +37,7 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
             .get(key)
             .and_then(Value::as_str)
             .map(str::to_owned)
-            .ok_or(Error::SignInMetadata(key))
+            .ok_or(Error::MissingInAnswer(key))
     };
     let authorize = endpoint("authorization_endpoint")?;
     let token_endpoint = endpoint("token_endpoint")?;
@@ -58,12 +58,14 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
             "token_endpoint_auth_method": "none",
         }),
     )?;
-    let client_id = match registration.body.get("client_id").and_then(Value::as_str) {
-        Some(id) if matches!(registration.status, 200 | 201) => id.to_owned(),
-        _ => {
+    let client_id = registration.body.get("client_id").and_then(Value::as_str);
+    let client_id = match (registration.status, client_id) {
+        (200 | 201, Some(id)) => id.to_owned(),
+        (200 | 201, None) => return Err(Error::MissingInAnswer("client_id")),
+        (status, _) => {
             return Err(Error::SignInHttp {
                 step: "client registration",
-                status: registration.status,
+                status,
             });
         }
     };
@@ -124,7 +126,7 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
             };
             token::save(config, &session)
         }
-        (200, None) => Err(Error::NoToken),
+        (200, None) => Err(Error::MissingInAnswer("access_token")),
         (status, _) => Err(Error::SignInHttp {
             step: "token exchange",
             status,
