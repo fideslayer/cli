@@ -6,6 +6,11 @@ on:
   push:
     tags: ["v*"]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Never stop a publish that runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -34,7 +39,12 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Check that the tag matches the crate version
-        run: test "${GITHUB_REF_NAME}" = "v$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')"
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match crate version $version. Set the version in Cargo.toml, then push a new tag. Run id: $GITHUB_RUN_ID." >&2
+            exit 1
+          fi
       - name: Publish to crates.io
         env:
           FIRST_PUBLISH_TOKEN: ${{ secrets.CARGO_FIRST_PUBLISH_TOKEN }}
@@ -45,12 +55,16 @@ jobs:
           else
             # Trusted publishing: exchange a GitHub OIDC token for a short-lived crates.io token.
             oidc=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=crates.io" | jq -r '.value')
+            if [ -z "$oidc" ] || [ "$oidc" = "null" ]; then
+              echo "GitHub gave no OIDC token, so crates.io cannot trust this workflow. Run the job again. Run id: $GITHUB_RUN_ID." >&2
+              exit 1
+            fi
             token=$(curl -sSf -X POST https://crates.io/api/v1/trusted_publishing/tokens \
               -H 'Content-Type: application/json' \
               -d "$(jq -n --arg jwt "$oidc" '{jwt: $jwt}')" | jq -r '.token')
           fi
           if [ -z "$token" ] || [ "$token" = "null" ]; then
-            echo "No crates.io token obtained." >&2
+            echo "crates.io gave no publish token. Check the trusted publisher of the crate on crates.io. Run id: $GITHUB_RUN_ID." >&2
             exit 1
           fi
           echo "::add-mask::$token"
