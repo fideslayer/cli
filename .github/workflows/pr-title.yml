@@ -1,0 +1,35 @@
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install cocogitto
+        env:
+          COG_URL: https://github.com/cocogitto/cocogitto/releases/download/7.0.0/cocogitto-7.0.0-x86_64-unknown-linux-musl.tar.gz
+          COG_SHA256: e03938ff2c4c86d71c00c0f3284dbbe95c5ca76fe34a51f33e945c23010d59bb
+        run: |
+          dir="$RUNNER_TEMP/cocogitto"
+          mkdir -p "$dir"
+          curl -fsSL "$COG_URL" -o "$dir/cog.tar.gz"
+          echo "$COG_SHA256  $dir/cog.tar.gz" | sha256sum -c
+          tar -xzf "$dir/cog.tar.gz" -C "$dir"
+          echo "$dir/x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+      - name: Verify title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [ -z "$TITLE" ]; then
+            echo "::error::No pull request title. Run this workflow from a pull_request event."
+            exit 1
+          fi
+          cog verify -- "$TITLE"
