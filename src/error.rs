@@ -52,11 +52,12 @@ pub enum Error {
         part: &'static str,
         kind: &'static str,
     },
-    #[error("{step} returned HTTP {status}: {reason}; try again in a minute")]
+    #[error("{step} returned HTTP {status}{detail}; try again in a minute")]
     SignInHttp {
         step: &'static str,
         status: u16,
-        reason: String,
+        /// Empty, or ": " and the server's text.
+        detail: String,
     },
     #[error("the sign-in answer has no {0}; try again in a minute")]
     MissingInAnswer(&'static str),

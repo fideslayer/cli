@@ -181,3 +181,24 @@ fn without_ours(entries: Vec<Value>) -> Vec<Value> {
     }
     kept
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_old_program_error_names_both_paths() {
+        let err = Error::OldProgram {
+            old: "fideslayer.exe.old".into(),
+            dst: "fideslayer.exe".into(),
+            restore: io::Error::other("busy"),
+            source: io::Error::other("busy"),
+        };
+        let text = crate::http::report(err);
+        assert!(
+            text.contains("fideslayer.exe.old") && text.contains("rename"),
+            "{text}"
+        );
+        assert!(text.contains("(trace code: "), "{text}");
+    }
+}

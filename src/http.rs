@@ -41,12 +41,33 @@ pub fn report(err: Error) -> String {
         Error::Api {
             trace_id: Some(id), ..
         } => Some(id.clone()),
-        _ => TRACE.get().cloned(),
+        _ => run_code().map(str::to_owned),
     };
     let err = anyhow::Error::from(err); // Its `{:#}` adds each source.
     match trace {
         Some(trace) => format!("{err:#} (trace code: {trace})"),
         None => format!("{err:#}"),
+    }
+}
+
+/// The code of this run. An error with no call still shows it, so support can find the run.
+fn run_code() -> Option<&'static str> {
+    if let Some(code) = TRACE.get() {
+        return Some(code);
+    }
+    let mut id = [0; 16];
+    getrandom::fill(&mut id).ok()?;
+    Some(TRACE.get_or_init(|| format!("{:032x}", u128::from_ne_bytes(id))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_error_without_a_call_shows_the_run_code() {
+        let text = report(Error::NoHome("HOME"));
+        assert!(text.contains("(trace code: "), "{text}");
     }
 }
 

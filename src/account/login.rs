@@ -94,7 +94,7 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
         ),
         Err(err) => (
             "400 Bad Request",
-            format!("FidesLayer sign-in failed: {err}\n"),
+            format!("FidesLayer sign-in failed: {}\n", chain(err)),
         ),
     };
     if let Err(err) = respond(&mut stream, status, &body) {
@@ -158,22 +158,36 @@ fn finish(
     }
 }
 
+/// The error and each source, as the terminal shows them.
+fn chain(err: &Error) -> String {
+    let mut text = err.to_string();
+    let mut source = std::error::Error::source(err);
+    while let Some(next) = source {
+        text.push_str(": ");
+        text.push_str(&next.to_string());
+        source = next.source();
+    }
+    text
+}
+
 /// Only these two texts go in: the rest of the body can hold a token.
 fn refused(step: &'static str, reply: &http::Reply) -> Error {
-    let parts: Vec<&str> = ["error", "error_description"]
+    // The server text is untrusted: cut it and drop control characters.
+    let parts: Vec<String> = ["error", "error_description"]
         .iter()
         .filter_map(|key| reply.body.get(*key)?.as_str())
         .filter(|text| !text.is_empty())
+        .map(|text| text.chars().filter(|c| !c.is_control()).take(200).collect())
         .collect();
-    let reason = if parts.is_empty() {
-        "the server gave no reason".to_owned()
+    let detail = if parts.is_empty() {
+        String::new()
     } else {
-        parts.join(": ")
+        format!(": {}", parts.join(": "))
     };
     Error::SignInHttp {
         step,
         status: reply.status,
-        reason,
+        detail,
     }
 }
 
@@ -222,7 +236,10 @@ fn answer(mut stream: TcpStream) -> io::Result<Option<(HashMap<String, String>, 
     match url.filter(|u| u.path() == "/callback") {
         Some(url) => Ok(Some((url.query_pairs().into_owned().collect(), stream))),
         None => {
-            respond(&mut stream, "404 Not Found", "not found\n")?;
+            // A failed answer must not end the wait for the callback.
+            if let Err(err) = respond(&mut stream, "404 Not Found", "not found\n") {
+                eprintln!("fideslayer: cannot answer a call from the browser ({err})");
+            }
             Ok(None)
         }
     }
@@ -231,8 +248,32 @@ fn answer(mut stream: TcpStream) -> io::Result<Option<(HashMap<String, String>, 
 fn respond(stream: &mut TcpStream, status: &str, body: &str) -> io::Result<()> {
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unreadable_connection_does_not_end_the_wait() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let client = std::thread::spawn(move || {
+            // Not UTF-8: the read fails, and the wait goes on.
+            let mut bad = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            bad.write_all(&[0xff, 0xfe, b'\n']).unwrap();
+            let mut good = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            good.write_all(b"GET /callback?code=abc HTTP/1.1\r\n\r\n")
+                .unwrap();
+            (bad, good)
+        });
+        let found = wait_for_callback(&listener, Duration::from_secs(5)).unwrap();
+        let _streams = client.join().unwrap();
+        let (params, _) = found.expect("the callback came in");
+        assert_eq!(params.get("code").map(String::as_str), Some("abc"));
+    }
 }
