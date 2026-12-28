@@ -185,11 +185,14 @@ fn wait_for_callback(
     let deadline = Instant::now() + wait;
     loop {
         match listener.accept() {
-            Ok((stream, _)) => {
-                if let Some(params) = answer(stream)? {
-                    return Ok(Some(params));
-                }
-            }
+            Ok((stream, _)) => match answer(stream) {
+                Ok(Some(found)) => return Ok(Some(found)),
+                Ok(None) => {}
+                // One bad connection must not end the sign-in.
+                Err(err) => eprintln!(
+                    "fideslayer: cannot read a call from the browser ({err}); still waiting for the sign-in"
+                ),
+            },
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if Instant::now() >= deadline {
                     return Ok(None);
@@ -205,9 +208,7 @@ fn answer(mut stream: TcpStream) -> io::Result<Option<(HashMap<String, String>, 
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut line = String::new();
-    if BufReader::new(&stream).read_line(&mut line).is_err() {
-        return Ok(None);
-    }
+    BufReader::new(&stream).read_line(&mut line)?;
     let target = line.split_whitespace().nth(1).unwrap_or("/");
     let url = Url::parse(&format!("http://127.0.0.1{target}")).ok();
     match url.filter(|u| u.path() == "/callback") {

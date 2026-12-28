@@ -4,6 +4,8 @@
 mod support;
 
 use std::collections::HashMap;
+use std::io::Write;
+use std::net::TcpStream;
 use std::sync::{Arc, Mutex, mpsc};
 
 use base64::Engine;
@@ -80,8 +82,13 @@ fn browser(
             .map(str::to_owned)
             .unwrap_or_else(|| params["state"].clone());
         let callback = format!("{}?code=abc&state={}", params["redirect_uri"], state);
+        let port = Url::parse(&params["redirect_uri"]).unwrap().port().unwrap();
         let tab = tab.clone();
         std::thread::spawn(move || {
+            // Bytes that are not text, on a connection of their own, come first.
+            if let Ok(mut stray) = TcpStream::connect(("127.0.0.1", port)) {
+                let _ = stray.write_all(b"\xff\xfe\n");
+            }
             let answer = ureq::get(&callback)
                 .config()
                 .http_status_as_error(false)
