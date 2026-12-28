@@ -1,0 +1,92 @@
+//! The generated commands send the request that the spec describes.
+
+mod support;
+
+use std::process::{Command, Output};
+use std::sync::Arc;
+
+use serde_json::json;
+
+fn run(base: &str, args: &[&str]) -> (anyhow::Result<()>, support::Home) {
+    let home = support::home(base);
+    support::sign_in(&home.config, base);
+    let matches = clap::Command::new("fideslayer")
+        .subcommands(fideslayer::api::commands().unwrap())
+        .try_get_matches_from([&["fideslayer"], args].concat())
+        .unwrap();
+    let (name, args) = matches.subcommand().unwrap();
+    (fideslayer::api::run(&home.config, name, args), home)
+}
+
+fn binary(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_fideslayer"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn sends_path_query_and_body() {
+    let fake = support::serve(Arc::new(|_| (200, json!([{ "id": 1 }]))));
+
+    let query = [
+        "get-pr-validation",
+        "a/b",
+        "--sha",
+        "x&y",
+        "--repository-id",
+        "7",
+    ];
+    run(&fake.url, &query).0.unwrap();
+    run(
+        &fake.url,
+        &["update-flow", "f1", "--body", r#"{"name":"n"}"#],
+    )
+    .0
+    .unwrap();
+    run(&fake.url, &["create-run-for-flow", "f1"]).0.unwrap();
+    run(&fake.url, &["delete-flow", "f1"]).0.unwrap();
+
+    let requests = fake.requests.lock().unwrap();
+    let sent: Vec<_> = requests
+        .iter()
+        .map(|r| [&r.method, &r.path, &r.query, &r.body].map(String::as_str))
+        .collect();
+    assert_eq!(
+        sent[0][..2],
+        ["GET", "/api/v1/systems/a%2Fb/pr-validations"]
+    );
+    assert!(sent[0][2].contains("sha=x%26y"), "{}", sent[0][2]);
+    assert!(sent[0][2].contains("repository_id=7"), "{}", sent[0][2]);
+    assert_eq!(sent[1], ["PUT", "/api/v1/flows/f1", "", r#"{"name":"n"}"#]);
+    assert_eq!(sent[2], ["POST", "/api/v1/flows/f1/runs", "", ""]);
+    assert_eq!(sent[3], ["DELETE", "/api/v1/flows/f1", "", ""]);
+    assert!(
+        requests
+            .iter()
+            .all(|r| r.auth.as_deref() == Some("Bearer test-token"))
+    );
+}
+
+#[test]
+fn an_error_status_fails_with_the_answer() {
+    let fake = support::serve(Arc::new(|_| (404, json!({ "error": "no such flow" }))));
+    let err = run(&fake.url, &["get-flow", "f1"]).0.unwrap_err();
+    let text = format!("{err:#}");
+    assert!(
+        text.contains("404") && text.contains("no such flow"),
+        "{text}"
+    );
+}
+
+#[test]
+fn bad_usage_exits_2() {
+    for args in [
+        &["no-such-command"][..],
+        &["get-flow"],
+        &["create-flow"],
+        &["merge"],
+    ] {
+        assert_eq!(binary(args).status.code(), Some(2), "{args:?}");
+    }
+}

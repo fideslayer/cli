@@ -12,7 +12,7 @@ fn help_flag_prints_usage_and_exits_zero() {
         assert!(out.status.success(), "{flag} exit: {:?}", out.status);
         let stdout = String::from_utf8(out.stdout).expect("utf8 stdout");
         assert!(
-            stdout.starts_with("usage: fideslayer"),
+            stdout.contains("Usage: fideslayer"),
             "{flag} stdout: {stdout}"
         );
     }

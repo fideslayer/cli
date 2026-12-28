@@ -1,0 +1,167 @@
+//! One command per operation in the registry `openapi.json`, built at run time.
+//! A new registry operation needs no code here: move the `registry` submodule.
+
+use std::io;
+
+use anyhow::{Context, Result, bail};
+use clap::{Arg, ArgMatches, Command};
+use serde_json::Value;
+use url::Url;
+
+use crate::account::token;
+use crate::config::Config;
+use crate::http;
+
+/// `openapi.json` is a link into the submodule: cargo packages the link, but
+/// not the submodule, which is a crate of its own.
+const SPEC: &str = include_str!("../openapi.json");
+// A checkout that does not support links holds the target's path instead.
+const _: () = assert!(SPEC.len() > 1000, "openapi.json is not a link");
+
+/// A streaming protocol endpoint and HTML pages: no use in a terminal.
+const SKIPPED: [&str; 2] = ["/mcp", "/swagger-ui"];
+
+struct Operation {
+    command: String,
+    method: String,
+    path: String,
+    /// The OpenAPI operation object.
+    spec: Value,
+}
+
+fn operations(spec: &Value) -> impl Iterator<Item = Operation> {
+    let paths = spec["paths"].as_object().into_iter().flatten();
+    paths
+        .filter(|(path, _)| !SKIPPED.iter().any(|skipped| path.starts_with(skipped)))
+        .flat_map(|(path, item)| {
+            let methods = item.as_object().into_iter().flatten();
+            methods.filter_map(move |(method, spec)| {
+                Some(Operation {
+                    command: spec["operationId"].as_str()?.replace('_', "-"),
+                    method: method.to_uppercase(),
+                    path: path.clone(),
+                    spec: spec.clone(),
+                })
+            })
+        })
+}
+
+fn parameters(spec: &Value) -> impl Iterator<Item = (&str, &Value)> {
+    let parameters = spec["parameters"].as_array().into_iter().flatten();
+    parameters.filter_map(|parameter| Some((parameter["name"].as_str()?, parameter)))
+}
+
+/// A path argument. URLs drop the segments `.` and `..`, and an empty one
+/// names the parent, so each would call a different operation.
+fn segment(value: &str) -> Result<String, &'static str> {
+    match value {
+        "" | "." | ".." => Err("not a valid path value"),
+        _ => Ok(value.to_owned()),
+    }
+}
+
+/// Every command, sorted as in the spec.
+pub fn commands() -> Result<Vec<Command>> {
+    let spec: Value = serde_json::from_str(SPEC)?;
+    Ok(operations(&spec).map(|op| command(&spec, &op)).collect())
+}
+
+fn command(root: &Value, op: &Operation) -> Command {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let mut command = Command::new(op.command.clone()).about(text(&op.spec["summary"]));
+    if let Some(description) = op.spec["description"].as_str() {
+        command = command.long_about(description.to_owned());
+    }
+    for (name, parameter) in parameters(&op.spec) {
+        let arg = Arg::new(name.to_owned()).help(text(&parameter["description"]));
+        command = command.arg(if parameter["in"] == "path" {
+            arg.required(true).value_parser(segment)
+        } else {
+            arg.long(name.replace('_', "-"))
+                .required(parameter["required"] == true)
+        });
+    }
+    if let Some(body) = op.spec.get("requestBody") {
+        let schema = &body["content"]["application/json"]["schema"];
+        let schema = schema["$ref"]
+            .as_str()
+            .and_then(|reference| root.pointer(reference.trim_start_matches('#')))
+            .unwrap_or(schema);
+        command = command
+            .arg(
+                Arg::new("body")
+                    .long("body")
+                    .value_name("JSON")
+                    .help("The request body, or `-` to read it from stdin")
+                    .required(body["required"] == true),
+            )
+            .after_long_help(format!("Body schema: {schema:#}"));
+    }
+    command
+}
+
+/// Call the operation behind the command `name` and copy the answer to stdout.
+pub fn run(config: &Config, name: &str, args: &ArgMatches) -> Result<()> {
+    let spec: Value = serde_json::from_str(SPEC)?;
+    let op = operations(&spec)
+        .find(|op| op.command == name)
+        .with_context(|| format!("no operation for `{name}`"))?;
+    let value = |name: &str| args.get_one::<String>(name);
+
+    let mut url = Url::parse(&config.registry_url)?;
+    for part in op.path.split('/').skip(1) {
+        let name = part.strip_prefix('{').and_then(|p| p.strip_suffix('}'));
+        let part = match name {
+            Some(name) => value(name).with_context(|| format!("{name} is missing"))?,
+            None => part,
+        };
+        url.path_segments_mut()
+            .ok()
+            .context("the registry address cannot have a path")?
+            .push(part);
+    }
+    for (name, _) in parameters(&op.spec).filter(|(_, p)| p["in"] == "query") {
+        if let Some(value) = value(name) {
+            url.query_pairs_mut().append_pair(name, value);
+        }
+    }
+    let body: Option<Value> = match op.spec.get("requestBody").and_then(|_| value("body")) {
+        Some(text) if text == "-" => Some(serde_json::from_reader(io::stdin())),
+        Some(text) => Some(serde_json::from_str(text)),
+        None => None,
+    }
+    .transpose()
+    .context("the body is not valid JSON")?;
+
+    let token = token::access_token(config)?;
+    let mut response = http::send(&op.method, url.as_str(), &token, body.as_ref())?;
+    let status = response.status();
+    if !status.is_success() {
+        let answer = response.body_mut().read_to_string().unwrap_or_default();
+        bail!("{status}: {answer}");
+    }
+    io::copy(&mut response.body_mut().as_reader(), &mut io::stdout())
+        .context("cannot copy FidesLayer's answer")?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_operation_becomes_one_valid_command() {
+        let commands = commands().unwrap();
+        // One method object per operationId in the file, less the skipped ones.
+        assert_eq!(commands.len(), SPEC.matches("\"operationId\"").count() - 3);
+        // Panics on a duplicate name or a bad argument.
+        Command::new("test").subcommands(commands).debug_assert();
+    }
+
+    #[test]
+    fn path_values_cannot_change_the_operation() {
+        for value in ["", ".", ".."] {
+            assert!(segment(value).is_err(), "{value:?}");
+        }
+    }
+}
