@@ -4,10 +4,9 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
+use ureq::Body;
 use ureq::http::{Request, Response};
-use ureq::middleware::MiddlewareNext;
 use ureq::tls::{RootCerts, TlsConfig};
-use ureq::{Body, SendBody};
 
 use crate::error::Error;
 
@@ -28,20 +27,11 @@ fn run_trace() -> Result<&'static str, getrandom::Error> {
     Ok(TRACE.get_or_init(|| format!("{:032x}", u128::from_ne_bytes(id))))
 }
 
-fn trace(
-    mut request: Request<SendBody>,
-    next: MiddlewareNext,
-) -> Result<Response<Body>, ureq::Error> {
-    // The span comes first. If it fails, no header is sent, yet report() still prints the run's code.
-    match getrandom::u64().and_then(|span| run_trace().map(|trace| (span, trace))) {
-        Ok((span, trace)) => {
-            let value = format!("00-{trace}-{span:016x}-01");
-            let value = value.parse().expect("hex digits are a valid header");
-            request.headers_mut().insert("traceparent", value);
-        }
-        Err(err) => eprintln!("fideslayer: this call has no trace code ({err})"),
-    }
-    next.handle(request)
+/// The traceparent header of one call. Without random bytes, the call is not made.
+fn traceparent() -> Result<String, Error> {
+    let span = getrandom::u64().map_err(Error::NoRandom)?;
+    let trace = run_trace().map_err(Error::NoRandom)?;
+    Ok(format!("00-{trace}-{span:016x}-01"))
 }
 
 /// The text of an error for the user, with a trace code. An API answer's
@@ -68,7 +58,6 @@ fn agent(timeout: Duration) -> ureq::Agent {
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .http_status_as_error(false)
-        .middleware(trace)
         // The system's certificates, and SSL_CERT_FILE: a cloud session's
         // proxy signs with its own authority.
         .tls_config(
@@ -95,7 +84,9 @@ fn finish(response: Result<Response<Body>, ureq::Error>) -> Result<Reply, Error>
 }
 
 pub fn get(url: &str, bearer: Option<&str>) -> Result<Reply, Error> {
-    let mut request = agent(TIMEOUT).get(url);
+    let mut request = agent(TIMEOUT)
+        .get(url)
+        .header("traceparent", traceparent()?);
     if let Some(token) = bearer {
         request = request.header("Authorization", &format!("Bearer {token}"));
     }
@@ -103,11 +94,17 @@ pub fn get(url: &str, bearer: Option<&str>) -> Result<Reply, Error> {
 }
 
 pub fn post_json(url: &str, body: &Value) -> Result<Reply, Error> {
-    finish(agent(TIMEOUT).post(url).send_json(body))
+    let request = agent(TIMEOUT)
+        .post(url)
+        .header("traceparent", traceparent()?);
+    finish(request.send_json(body))
 }
 
 pub fn post_form(url: &str, fields: &[(&str, &str)]) -> Result<Reply, Error> {
-    finish(agent(TIMEOUT).post(url).send_form(fields.iter().copied()))
+    let request = agent(TIMEOUT)
+        .post(url)
+        .header("traceparent", traceparent()?);
+    finish(request.send_form(fields.iter().copied()))
 }
 
 /// Send any API request. The body is unread, because it can be large or binary.
@@ -120,7 +117,8 @@ pub fn send(
     let request = Request::builder()
         .method(method)
         .uri(url)
-        .header("Authorization", format!("Bearer {bearer}"));
+        .header("Authorization", format!("Bearer {bearer}"))
+        .header("traceparent", traceparent()?);
     let request = match body {
         Some(body) => request
             .header("Content-Type", "application/json")
