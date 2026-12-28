@@ -18,14 +18,23 @@ const API_TIMEOUT: Duration = Duration::from_secs(300);
 /// One trace per run: the servers log it, so support can find a failed call.
 static TRACE: OnceLock<String> = OnceLock::new();
 
+/// The trace code of this run, created on first use.
+fn run_trace() -> Result<&'static str, getrandom::Error> {
+    if let Some(trace) = TRACE.get() {
+        return Ok(trace);
+    }
+    let mut id = [0; 16];
+    getrandom::fill(&mut id)?;
+    Ok(TRACE.get_or_init(|| format!("{:032x}", u128::from_ne_bytes(id))))
+}
+
 fn trace(
     mut request: Request<SendBody>,
     next: MiddlewareNext,
 ) -> Result<Response<Body>, ureq::Error> {
-    let mut id = [0; 16];
-    match getrandom::fill(&mut id).and_then(|()| getrandom::u64()) {
-        Ok(span) => {
-            let trace = TRACE.get_or_init(|| format!("{:032x}", u128::from_ne_bytes(id)));
+    // The span comes first, so a failed span stores no code that was not sent.
+    match getrandom::u64().and_then(|span| run_trace().map(|trace| (span, trace))) {
+        Ok((span, trace)) => {
             let value = format!("00-{trace}-{span:016x}-01");
             let value = value.parse().expect("hex digits are a valid header");
             request.headers_mut().insert("traceparent", value);
@@ -35,19 +44,17 @@ fn trace(
     next.handle(request)
 }
 
-/// The text of an error for the user, with the trace code when a call was made.
+/// The text of an error for the user, with a trace code. An API answer's
+/// trace code wins; without random bytes, the cause takes the code's place.
 pub fn report(err: Error) -> String {
     let trace = match &err {
         Error::Api {
             trace_id: Some(id), ..
-        } => Some(id.clone()),
-        _ => TRACE.get().cloned(),
+        } => id.clone(),
+        _ => run_trace().map_or_else(|cause| format!("none, {cause}"), |trace| trace.to_owned()),
     };
     let err = anyhow::Error::from(err); // Its `{:#}` adds each source.
-    match trace {
-        Some(trace) => format!("{err:#} (trace code: {trace})"),
-        None => format!("{err:#}"),
-    }
+    format!("{err:#} (trace code: {trace})")
 }
 
 /// A HTTP answer. A body that is not a JSON object reads as empty.
