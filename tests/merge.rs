@@ -178,6 +178,7 @@ fn missing_config_still_denies_the_merge() {
         stdout.contains(&format!("{home_var} is not set")),
         "{stdout}"
     );
+    assert!(stdout.contains("(trace code: "), "{stdout}");
 }
 
 #[test]
