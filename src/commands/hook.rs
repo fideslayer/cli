@@ -18,8 +18,13 @@ pub fn install(config: &Config) -> Result<(), Error> {
 pub fn sign_in(config: &Config) -> Result<(), Error> {
     login::login(config, &mut |url| {
         println!("Sign in at this address if the browser does not open:\n{url}");
-        let _ = webbrowser::open(url);
-        let _ = io::stdout().flush();
+        // Sign-in goes on: the address is on the screen.
+        if let Err(err) = webbrowser::open(url) {
+            eprintln!("fideslayer: cannot open the browser ({err}); open the address above");
+        }
+        if let Err(err) = io::stdout().flush() {
+            eprintln!("fideslayer: cannot show the sign-in address ({err})");
+        }
     })?;
     println!(
         "Signed in. Tokens are stored in {}.",
