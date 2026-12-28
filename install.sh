@@ -35,9 +35,9 @@ platform_target() {
 # sha256_check <dir> <file.sha256>: checks the file in <dir>.
 sha256_check() {
   if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$1" && sha256sum -c "$2" >/dev/null) || die "checksum mismatch for $2"
+    (cd "$1" && sha256sum -c "$2" >/dev/null) || die "checksum mismatch for $2. Nothing was installed. Run the installer again."
   elif command -v shasum >/dev/null 2>&1; then
-    (cd "$1" && shasum -a 256 -c "$2" >/dev/null) || die "checksum mismatch for $2"
+    (cd "$1" && shasum -a 256 -c "$2" >/dev/null) || die "checksum mismatch for $2. Nothing was installed. Run the installer again."
   else
     die "need sha256sum or shasum to check the download"
   fi

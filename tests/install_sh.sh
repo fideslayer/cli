@@ -234,7 +234,9 @@ case_start checksum
 publish x86_64-unknown-linux-gnu
 printf 'other content\n' >"$work/release/fideslayer-x86_64-unknown-linux-gnu"
 run_case "$install_sh"
-if [ "$status" -ne 0 ] && not_installed && grep -q 'checksum mismatch' "$log"; then
+if [ "$status" -ne 0 ] && not_installed && grep -q 'checksum mismatch' "$log" &&
+  grep -q 'Nothing was installed. Run the installer again.' "$log" &&
+  grep -Eq '\[run [0-9]{8}T[0-9]{6}Z-[0-9]+\]' "$log"; then
   pass "$name"
 else
   fail "$name" "status $status: $(cat "$log")"
