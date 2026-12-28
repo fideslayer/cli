@@ -94,6 +94,32 @@ fn a_failed_download_denies_the_merge() {
     assert!(out.contains("FL-PLUGIN-RELEASE"), "{out}");
 }
 
+/// Stands in for `sha256sum`. Without `-c` it does nothing, so the fake curl
+/// can still write the checksum file. With `-c` it fails with quotes, a
+/// backslash, CRLF and a byte that is not UTF-8.
+const SHA256SUM: &str = r#"#!/bin/sh
+[ "$1" = -c ] || exit 0
+printf 'CLEARWORD "q" \\ x\r\n\377 end\n' >&2
+exit 127
+"#;
+
+#[test]
+fn a_checksum_failure_puts_the_tool_output_in_valid_json() {
+    let plugin = Plugin::new();
+    let sum = plugin.home.path().join("sha256sum");
+    std::fs::write(&sum, SHA256SUM).unwrap();
+    std::fs::set_permissions(&sum, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let out = plugin.run(input, &[], false);
+    assert!(out.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    let hook = &json["hookSpecificOutput"];
+    assert_eq!(hook["permissionDecision"], "deny");
+    let reason = hook["permissionDecisionReason"].as_str().unwrap();
+    assert!(reason.contains("FL-PLUGIN-CHECKSUM"), "{reason}");
+    assert!(reason.contains("CLEARWORD"), "{reason}");
+}
+
 #[test]
 fn session_start_links_the_binary() {
     let plugin = Plugin::new();

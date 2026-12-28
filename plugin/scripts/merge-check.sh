@@ -12,10 +12,11 @@ input=
 run=$(date -u +%Y%m%dT%H%M%SZ)-$$
 
 # Block the merge: a check that cannot run must not pass. At session start
-# there is nothing to block, so only say it. Quotes, backslashes and line
-# breaks are removed, so the text needs no JSON escaping.
+# there is nothing to block, so only say it. Every byte that is not printable
+# ASCII becomes a space, and quotes and backslashes are removed, so the text
+# needs no JSON escaping.
 deny() {
-  why=$(printf '%s' "$1 [run $run]" | tr '\n\t' '  ' | tr -d '"\\')
+  why=$(printf '%s' "$1 [run $run]" | LC_ALL=C tr -c '[:print:]' ' ' | tr -d '"\\')
   if [ "$mode" = install ]; then
     printf 'FidesLayer: %s\n' "$why" >&2
     exit 1
@@ -64,9 +65,9 @@ fetch() {
       esac
   done
   if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$tmp" && sha256sum -c "$asset.sha256" >/dev/null 2>&1) || deny "the downloaded binary does not match its checksum (FL-PLUGIN-CHECKSUM)"
+    why=$(cd "$tmp" && sha256sum -c "$asset.sha256" 2>&1) || deny "the downloaded binary failed its checksum check: $why. Try again. If no checksum tool was found, install sha256sum or shasum (FL-PLUGIN-CHECKSUM)"
   else
-    (cd "$tmp" && shasum -a 256 -c "$asset.sha256" >/dev/null 2>&1) || deny "the downloaded binary does not match its checksum (FL-PLUGIN-CHECKSUM)"
+    why=$(cd "$tmp" && shasum -a 256 -c "$asset.sha256" 2>&1) || deny "the downloaded binary failed its checksum check: $why. Try again. If no checksum tool was found, install sha256sum or shasum (FL-PLUGIN-CHECKSUM)"
   fi
   why=$({ chmod 755 "$tmp/$asset" && mv "$tmp/$asset" "$bin"; } 2>&1) || deny "cannot install the binary: $why (FL-PLUGIN-INSTALL)"
 }
