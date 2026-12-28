@@ -16,7 +16,7 @@ RELEASE_BASE="${FIDESLAYER_RELEASE_BASE:-https://github.com/fideslayer/cli/relea
 INSTALL_DIR="${FIDESLAYER_INSTALL_DIR:-$HOME/.local/bin}"
 
 die() {
-  printf 'install.sh: %s\n' "$1" >&2
+  printf 'install.sh: %s [run %s-%s]\n' "$1" "$(date -u +%Y%m%dT%H%M%SZ)" "$$" >&2
   exit 1
 }
 

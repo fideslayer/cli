@@ -73,7 +73,7 @@ publish() {
 
 # make_bin <dir>: links only the tools install.sh uses, plus a uname stand-in.
 make_bin() {
-  for tool in chmod cp curl mkdir mktemp rm sha256sum shasum; do
+  for tool in chmod cp curl date mkdir mktemp rm sha256sum shasum; do
     if path=$(command -v "$tool" 2>/dev/null); then
       ln -s "$path" "$1/$tool"
     fi
@@ -267,7 +267,8 @@ arch=amd64
 before=$(grep -c GET "$work/server.log" || true)
 run_case "$install_sh"
 after=$(grep -c GET "$work/server.log" || true)
-if [ "$status" -ne 0 ] && not_installed && grep -q 'no release for' "$log" && [ "$before" = "$after" ]; then
+if [ "$status" -ne 0 ] && not_installed && grep -q 'no release for' "$log" && [ "$before" = "$after" ] &&
+  grep -Eq '\[run [0-9]{8}T[0-9]{6}Z-[0-9]+\]' "$log"; then
   pass "$name"
 else
   fail "$name" "status $status: $(cat "$log")"
