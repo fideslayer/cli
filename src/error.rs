@@ -39,8 +39,12 @@ pub enum Error {
         part: &'static str,
         kind: &'static str,
     },
-    #[error("{step} returned HTTP {status}; try again in a minute")]
-    SignInHttp { step: &'static str, status: u16 },
+    #[error("{step} returned HTTP {status}: {reason}; try again in a minute")]
+    SignInHttp {
+        step: &'static str,
+        status: u16,
+        reason: String,
+    },
     #[error("the sign-in answer has no {0}; try again in a minute")]
     MissingInAnswer(&'static str),
     #[error("the sign-in address is not valid; try again in a minute")]

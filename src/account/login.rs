@@ -27,10 +27,7 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
         None,
     )?;
     if meta.status != 200 {
-        return Err(Error::SignInHttp {
-            step: "sign-in metadata",
-            status: meta.status,
-        });
+        return Err(refused("sign-in metadata", &meta));
     }
     let endpoint = |key: &'static str| {
         meta.body
@@ -62,12 +59,7 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
     let client_id = match (registration.status, client_id) {
         (200 | 201, Some(id)) => id.to_owned(),
         (200 | 201, None) => return Err(Error::MissingInAnswer("client_id")),
-        (status, _) => {
-            return Err(Error::SignInHttp {
-                step: "client registration",
-                status,
-            });
-        }
+        _ => return Err(refused("client registration", &registration)),
     };
 
     let verifier = random_token(64)?;
@@ -162,10 +154,26 @@ fn finish(
             token::save(config, &session)
         }
         (200, None) => Err(Error::MissingInAnswer("access_token")),
-        (status, _) => Err(Error::SignInHttp {
-            step: "token exchange",
-            status,
-        }),
+        _ => Err(refused("token exchange", &exchange)),
+    }
+}
+
+/// Only these two texts go in: the rest of the body can hold a token.
+fn refused(step: &'static str, reply: &http::Reply) -> Error {
+    let parts: Vec<&str> = ["error", "error_description"]
+        .iter()
+        .filter_map(|key| reply.body.get(*key)?.as_str())
+        .filter(|text| !text.is_empty())
+        .collect();
+    let reason = if parts.is_empty() {
+        "the server gave no reason".to_owned()
+    } else {
+        parts.join(": ")
+    };
+    Error::SignInHttp {
+        step,
+        status: reply.status,
+        reason,
     }
 }
 

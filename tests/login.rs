@@ -51,7 +51,11 @@ fn oauth(challenge: Arc<Mutex<String>>) -> (Fake, Arc<Mutex<String>>) {
                         .as_bytes(),
                 );
                 if URL_SAFE_NO_PAD.encode(digest) != *challenge.lock().unwrap() {
-                    return (400, json!({ "error": "invalid_grant" }));
+                    return (
+                        400,
+                        json!({ "error": "invalid_grant", "error_description": "bad verifier",
+                                "access_token": "secret-token" }),
+                    );
                 }
                 (
                     200,
@@ -139,11 +143,22 @@ fn a_failed_exchange_is_shown_in_the_tab_not_as_complete() {
     let home = home(&fake.url);
     // The fake server keeps no challenge, so the exchange fails.
     let (mut open, tab) = browser(Arc::new(Mutex::new(String::new())), None);
-    let err = login::login(&home.config, &mut open).unwrap_err();
-    assert!(err.to_string().contains("HTTP 400"), "{err}");
+    let err = login::login(&home.config, &mut open)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("HTTP 400: invalid_grant: bad verifier"),
+        "{err}"
+    );
+    assert!(!err.contains("secret-token"), "{err}");
     let text = tab.recv().unwrap();
     assert!(!text.contains("complete"), "{text}");
     assert!(text.contains("sign-in failed"), "{text}");
+    assert!(
+        text.contains("HTTP 400: invalid_grant: bad verifier"),
+        "{text}"
+    );
+    assert!(!text.contains("secret-token"), "{text}");
 }
 
 #[test]
