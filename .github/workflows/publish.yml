@@ -2,7 +2,7 @@ name: Publish
 
 on:
   pull_request:
-    paths: ["Cargo.*", "src/**", "tests/**", "examples/**", "README.md", "LICENSE*", ".github/workflows/publish.yml"]
+    paths: ["Cargo.*", "src/**", "tests/**", "examples/**", "README.md", "LICENSE*", "openapi.json", "registry", ".github/workflows/publish.yml"]
   push:
     tags: ["v*"]
 
@@ -15,6 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          submodules: true
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo publish --dry-run --locked
@@ -29,6 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          submodules: true
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Check that the tag matches the crate version

@@ -122,13 +122,13 @@ The hook needs the GitHub CLI, `gh`, installed and signed in. The hook runs `gh`
 to find each pull request. If `gh` is missing, the hook says to install it. If
 `gh` is not signed in, the hook says to run `gh auth login`.
 
-Build from source with `cargo build --release`. The binary is
+Build from source with `git submodule update --init` and `cargo build --release`. The binary is
 `target/release/fideslayer`.
 
 ### Nix
 
-Install the CLI from source with Nix on macOS or Linux. Nix needs flakes
-enabled. Pass the flag on each command, or set it in `nix.conf`.
+Install the CLI from source with Nix 2.27 or later on macOS or Linux. Nix needs
+flakes enabled. Pass the flag on each command, or set it in `nix.conf`.
 
 ```sh
 nix --extra-experimental-features 'nix-command flakes' run github:fideslayer/cli -- --help
@@ -204,6 +204,7 @@ The hand-written commands stay as they are. The generator is not built yet.
 ## Development
 
 ```sh
+git submodule update --init
 cargo fmt --all -- --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --all-targets --locked
