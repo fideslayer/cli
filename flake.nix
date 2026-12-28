@@ -1,6 +1,8 @@
 {
   description = "The FidesLayer command line";
 
+  # `openapi.json` links into the `registry` submodule.
+  inputs.self.submodules = true;
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs = { self, nixpkgs }:

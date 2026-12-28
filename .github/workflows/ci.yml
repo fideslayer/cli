@@ -2,8 +2,14 @@ name: CI
 
 on:
   pull_request:
+    paths-ignore: ["**/*.md"]
   push:
     branches: [main]
+    paths-ignore: ["**/*.md"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -13,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: true
       - name: Install rustfmt and clippy
         run: rustup component add rustfmt clippy
       - run: cargo fmt --all -- --check
@@ -26,10 +34,13 @@ jobs:
   nix:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macos-latest waits too long for a runner, and GitHub cancels the job.
+        os: [ubuntu-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: true
       - name: Install Nix
         run: |
           sh <(curl -L https://nixos.org/nix/install) --daemon --yes
@@ -45,4 +56,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: true
       - run: cargo test --all-targets --locked

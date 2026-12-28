@@ -1,0 +1,4 @@
+[submodule "registry"]
+	path = registry
+	url = https://github.com/fideslayer/registry
+	branch = main

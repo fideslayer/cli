@@ -28,7 +28,7 @@ platform_target() {
     Darwin:arm64 | Darwin:aarch64) echo "aarch64-apple-darwin" ;;
     Darwin:x86_64) echo "x86_64-apple-darwin" ;;
     Linux:x86_64) echo "x86_64-unknown-linux-gnu" ;;
-    *) die "no release for $os $arch. Build from source: cargo build --release" ;;
+    *) die "no release for $os $arch. Build from source: git submodule update --init && cargo build --release" ;;
   esac
 }
 
