@@ -29,6 +29,17 @@ pub enum Error {
         path: PathBuf,
         source: io::Error,
     },
+    #[error(
+        "cannot replace the program, and cannot move the old one back ({restore}); rename {} to {}, then try again",
+        old.display(),
+        dst.display()
+    )]
+    OldProgram {
+        old: PathBuf,
+        dst: PathBuf,
+        restore: io::Error,
+        source: io::Error,
+    },
     #[error("{} is not valid JSON; fix it, then try again", path.display())]
     FileNotJson {
         path: PathBuf,
