@@ -32,4 +32,6 @@ jobs:
             echo "::error::No pull request title. Run this workflow from a pull_request event."
             exit 1
           fi
+          git config user.name pr-title
+          git config user.email pr-title@localhost
           cog verify -- "$TITLE"
