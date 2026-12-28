@@ -4,7 +4,7 @@
 mod support;
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -65,11 +65,13 @@ fn oauth(challenge: Arc<Mutex<String>>) -> (Fake, Arc<Mutex<String>>) {
 }
 
 /// Simulate the browser: read the authorization address, then call back.
+/// The text of the tab that answers the callback comes back on the receiver.
 fn browser(
     challenge: Arc<Mutex<String>>,
     returned_state: Option<&'static str>,
-) -> impl FnMut(&str) {
-    move |address: &str| {
+) -> (impl FnMut(&str), mpsc::Receiver<String>) {
+    let (tab, text) = mpsc::channel();
+    let open = move |address: &str| {
         let url = Url::parse(address).unwrap();
         let params: HashMap<String, String> = url.query_pairs().into_owned().collect();
         *challenge.lock().unwrap() = params["code_challenge"].clone();
@@ -78,10 +80,18 @@ fn browser(
             .map(str::to_owned)
             .unwrap_or_else(|| params["state"].clone());
         let callback = format!("{}?code=abc&state={}", params["redirect_uri"], state);
+        let tab = tab.clone();
         std::thread::spawn(move || {
-            let _ = ureq::get(&callback).call();
+            let answer = ureq::get(&callback)
+                .config()
+                .http_status_as_error(false)
+                .build()
+                .call()
+                .and_then(|mut answer| answer.body_mut().read_to_string());
+            let _ = tab.send(answer.unwrap_or_default());
         });
-    }
+    };
+    (open, text)
 }
 
 #[test]
@@ -90,7 +100,8 @@ fn login_stores_tokens_with_mode_0600() {
     let challenge = Arc::new(Mutex::new(String::new()));
     let (fake, _) = oauth(challenge.clone());
     let home = home(&fake.url);
-    login::login(&home.config, &mut browser(challenge, None)).expect("login");
+    let (mut open, _) = browser(challenge, None);
+    login::login(&home.config, &mut open).expect("login");
 
     let saved = fideslayer::store::load_json(&home.config.auth_path())
         .unwrap()
@@ -109,9 +120,34 @@ fn mismatched_state_is_refused() {
     let challenge = Arc::new(Mutex::new(String::new()));
     let (fake, _) = oauth(challenge.clone());
     let home = home(&fake.url);
-    let err = login::login(&home.config, &mut browser(challenge, Some("forged"))).unwrap_err();
+    let (mut open, _) = browser(challenge, Some("forged"));
+    let err = login::login(&home.config, &mut open).unwrap_err();
     assert!(err.to_string().contains("state did not match"), "{err}");
     assert!(!home.config.auth_path().exists());
+}
+
+#[test]
+fn a_failed_exchange_is_shown_in_the_tab_not_as_complete() {
+    let (fake, _) = oauth(Arc::new(Mutex::new(String::new())));
+    let home = home(&fake.url);
+    // The fake server keeps no challenge, so the exchange fails.
+    let (mut open, tab) = browser(Arc::new(Mutex::new(String::new())), None);
+    let err = login::login(&home.config, &mut open).unwrap_err();
+    assert!(err.to_string().contains("HTTP 400"), "{err}");
+    let text = tab.recv().unwrap();
+    assert!(!text.contains("complete"), "{text}");
+    assert!(text.contains("sign-in failed"), "{text}");
+}
+
+#[test]
+fn a_good_sign_in_is_shown_as_complete_in_the_tab() {
+    let challenge = Arc::new(Mutex::new(String::new()));
+    let (fake, _) = oauth(challenge.clone());
+    let home = home(&fake.url);
+    let (mut open, tab) = browser(challenge, None);
+    login::login(&home.config, &mut open).expect("login");
+    let text = tab.recv().unwrap();
+    assert!(text.contains("sign-in is complete"), "{text}");
 }
 
 #[test]

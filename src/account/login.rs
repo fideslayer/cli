@@ -83,9 +83,44 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
         .append_pair("state", &state);
     open(url.as_str());
 
-    let params = wait_for_callback(&listener, CALLBACK_WAIT)
+    let (params, mut stream) = wait_for_callback(&listener, CALLBACK_WAIT)
         .map_err(Error::Callback)?
         .ok_or(Error::SignInTimedOut)?;
+    let result = finish(
+        config,
+        &params,
+        state,
+        redirect,
+        verifier,
+        client_id,
+        token_endpoint,
+    );
+    let (status, body) = match &result {
+        Ok(()) => (
+            "200 OK",
+            "FidesLayer sign-in is complete. You can close this tab.\n".to_owned(),
+        ),
+        Err(err) => (
+            "400 Bad Request",
+            format!("FidesLayer sign-in failed: {err}\n"),
+        ),
+    };
+    if let Err(err) = respond(&mut stream, status, &body) {
+        eprintln!("fideslayer: cannot show the result in the browser ({err})");
+    }
+    result
+}
+
+/// The checks, the code exchange and the save, once the callback has come in.
+fn finish(
+    config: &Config,
+    params: &HashMap<String, String>,
+    state: String,
+    redirect: String,
+    verifier: String,
+    client_id: String,
+    token_endpoint: String,
+) -> Result<(), Error> {
     if let Some(error) = params.get("error") {
         return Err(Error::SignInRefused(error.clone()));
     }
@@ -141,11 +176,11 @@ fn random_token(bytes: usize) -> Result<String, Error> {
 }
 
 /// Wait for one `/callback` request. Other requests get a 404 and the wait goes on.
-/// `None` means that none came in time.
+/// `None` means that none came in time. The open connection gets the answer.
 fn wait_for_callback(
     listener: &TcpListener,
     wait: Duration,
-) -> io::Result<Option<HashMap<String, String>>> {
+) -> io::Result<Option<(HashMap<String, String>, TcpStream)>> {
     listener.set_nonblocking(true)?;
     let deadline = Instant::now() + wait;
     loop {
@@ -166,7 +201,7 @@ fn wait_for_callback(
     }
 }
 
-fn answer(mut stream: TcpStream) -> io::Result<Option<HashMap<String, String>>> {
+fn answer(mut stream: TcpStream) -> io::Result<Option<(HashMap<String, String>, TcpStream)>> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut line = String::new();
@@ -176,26 +211,18 @@ fn answer(mut stream: TcpStream) -> io::Result<Option<HashMap<String, String>>> 
     let target = line.split_whitespace().nth(1).unwrap_or("/");
     let url = Url::parse(&format!("http://127.0.0.1{target}")).ok();
     match url.filter(|u| u.path() == "/callback") {
-        Some(url) => {
-            respond(
-                &mut stream,
-                200,
-                "FidesLayer sign-in is complete. You can close this tab.\n",
-            )?;
-            Ok(Some(url.query_pairs().into_owned().collect()))
-        }
+        Some(url) => Ok(Some((url.query_pairs().into_owned().collect(), stream))),
         None => {
-            respond(&mut stream, 404, "not found\n")?;
+            respond(&mut stream, "404 Not Found", "not found\n")?;
             Ok(None)
         }
     }
 }
 
-fn respond(stream: &mut TcpStream, status: u16, body: &str) -> io::Result<()> {
-    let reason = if status == 200 { "OK" } else { "Not Found" };
+fn respond(stream: &mut TcpStream, status: &str, body: &str) -> io::Result<()> {
     write!(
         stream,
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )?;
     Ok(())
