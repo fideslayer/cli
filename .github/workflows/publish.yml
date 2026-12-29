@@ -6,6 +6,9 @@ on:
   push:
     tags: ["v*"]
 
+env:
+  ON_ERR: 'echo "::error::Step failed: exit $? from \"$BASH_COMMAND\" at line $LINENO. Read the error above, fix it, then re-run the failed jobs. If it fails again, open an issue with this run id. (run $GITHUB_RUN_ID)"'
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # Never stop a publish that runs.
@@ -22,8 +25,13 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: cargo publish --dry-run --locked
+      - run: |
+          trap "$ON_ERR" ERR
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - run: |
+          trap "$ON_ERR" ERR
+          cargo publish --dry-run --locked
 
   publish:
     needs: dry-run
@@ -37,9 +45,14 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: |
+          trap "$ON_ERR" ERR
+          rustup toolchain install stable --profile minimal
+          rustup default stable
       - name: Check that the tag matches the crate version
         run: |
+          trap "$ON_ERR" ERR
+          set -o pipefail
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "Tag $GITHUB_REF_NAME does not match crate version $version. Set the version in Cargo.toml, then push a new tag. Run id: $GITHUB_RUN_ID." >&2
@@ -49,7 +62,9 @@ jobs:
         env:
           FIRST_PUBLISH_TOKEN: ${{ secrets.CARGO_FIRST_PUBLISH_TOKEN }}
         run: |
+          trap "$ON_ERR" ERR
           set -eu
+          set -o pipefail
           if [ -n "$FIRST_PUBLISH_TOKEN" ]; then
             token="$FIRST_PUBLISH_TOKEN"
           else
@@ -59,9 +74,15 @@ jobs:
               echo "GitHub gave no OIDC token, so crates.io cannot trust this workflow. Run the job again. Run id: $GITHUB_RUN_ID." >&2
               exit 1
             fi
-            token=$(curl -sSf -X POST https://crates.io/api/v1/trusted_publishing/tokens \
+            res=$(curl -sS --fail-with-body -X POST https://crates.io/api/v1/trusted_publishing/tokens \
               -H 'Content-Type: application/json' \
-              -d "$(jq -n --arg jwt "$oidc" '{jwt: $jwt}')" | jq -r '.token')
+              -d "$(jq -n --arg jwt "$oidc" '{jwt: $jwt}')") || {
+              status=$?
+              reason=$(jq -r '.errors[0].detail // empty' <<<"$res" 2>/dev/null) || reason=""
+              echo "::error::crates.io refused the publish token request (curl exit $status): ${reason:-no reason in the response}. Check the trusted publisher of the crate on crates.io, then re-run the failed jobs. Run id: $GITHUB_RUN_ID." >&2
+              exit 1
+            }
+            token=$(jq -r .token <<<"$res")
           fi
           if [ -z "$token" ] || [ "$token" = "null" ]; then
             echo "crates.io gave no publish token. Check the trusted publisher of the crate on crates.io. Run id: $GITHUB_RUN_ID." >&2
