@@ -235,7 +235,8 @@ publish x86_64-unknown-linux-gnu
 printf 'other content\n' >"$work/release/fideslayer-x86_64-unknown-linux-gnu"
 run_case "$install_sh"
 if [ "$status" -ne 0 ] && not_installed && grep -q 'checksum mismatch' "$log" &&
-  grep -q 'Nothing was installed. Run the installer again.' "$log"; then
+  grep -q 'Nothing was installed. Run the installer again.' "$log" &&
+  grep -q '(FL-INSTALL-CHECKSUM) \[run ' "$log"; then
   pass "$name"
 else
   fail "$name" "status $status: $(cat "$log")"
@@ -302,7 +303,9 @@ else
   skip "$name" "shasum not installed"
 fi
 
-name="pwsh: download failure names the step, next step and run code"
+# install.ps1 prints an id, not a run code. This test runs only when pwsh is
+# installed. Without pwsh, the PowerShell path is untested.
+name="pwsh: download failure names the step and the next step"
 if command -v pwsh >/dev/null 2>&1; then
   case_start pwsh-download
   status=0

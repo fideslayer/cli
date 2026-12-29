@@ -14,9 +14,11 @@ set -eu
 REPO="fideslayer/cli"
 RELEASE_BASE="${FIDESLAYER_RELEASE_BASE:-https://github.com/fideslayer/cli/releases/latest/download}"
 INSTALL_DIR="${FIDESLAYER_INSTALL_DIR:-$HOME/.local/bin}"
+run=$(date -u +%Y%m%dT%H%M%SZ)-$$
 
+# die <id> <cause> <next step>: prints the failure with its id and run code, then exits.
 die() {
-  printf 'install.sh: %s\n' "$1" >&2
+  printf 'install.sh: %s %s (%s) [run %s]\n' "$2" "$3" "$1" "$run" >&2
   exit 1
 }
 
@@ -28,24 +30,24 @@ platform_target() {
     Darwin:arm64 | Darwin:aarch64) echo "aarch64-apple-darwin" ;;
     Darwin:x86_64) echo "x86_64-apple-darwin" ;;
     Linux:x86_64) echo "x86_64-unknown-linux-gnu" ;;
-    *) die "no release for $os $arch. Build from source: git submodule update --init && cargo build --release" ;;
+    *) die FL-INSTALL-PLATFORM "no release for $os $arch." "Build from source: git submodule update --init && cargo build --release." ;;
   esac
 }
 
 # sha256_check <dir> <file.sha256>: checks the file in <dir>.
 sha256_check() {
   if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$1" && sha256sum -c "$2" >/dev/null) || die "checksum mismatch for $2. Nothing was installed. Run the installer again."
+    (cd "$1" && sha256sum -c "$2" >/dev/null) || die FL-INSTALL-CHECKSUM "checksum mismatch for $2." "Nothing was installed. Run the installer again."
   elif command -v shasum >/dev/null 2>&1; then
-    (cd "$1" && shasum -a 256 -c "$2" >/dev/null) || die "checksum mismatch for $2. Nothing was installed. Run the installer again."
+    (cd "$1" && shasum -a 256 -c "$2" >/dev/null) || die FL-INSTALL-CHECKSUM "checksum mismatch for $2." "Nothing was installed. Run the installer again."
   else
-    die "need sha256sum or shasum to check the download. Nothing was installed. Install one of them, then run the installer again."
+    die FL-INSTALL-SHA-TOOL "need sha256sum or shasum to check the download." "Nothing was installed. Install one of them, then run the installer again."
   fi
 }
 
 # download <url> <file>
 download() {
-  curl -fsSL -o "$2" "$1" || die "download failed: $1. Nothing was installed. Check the connection to github.com, then run the installer again."
+  curl -fsSL -o "$2" "$1" || die FL-INSTALL-DOWNLOAD "download failed: $1." "Nothing was installed. Check the connection to github.com, then run the installer again."
 }
 
 # warn <message>: prints a warning to stderr.
@@ -70,22 +72,22 @@ verify_attestation() {
     return 0
   fi
   gh attestation verify "$1" --repo "$REPO" ||
-    die "build provenance check failed for the downloaded binary: it is not a verified build of $REPO. Nothing was installed. If gh is not signed in, run gh auth login, then run the installer again."
+    die FL-INSTALL-PROVENANCE "build provenance check failed for the downloaded binary: it is not a verified build of $REPO." "Nothing was installed. Read the gh message above, then run the installer again."
   echo "Build provenance verified with gh."
 }
 
 # install_binary <source> <dir>
 install_binary() {
-  mkdir -p "$2" || die "cannot create $2"
-  cp "$1" "$2/fideslayer" || die "cannot copy to $2"
-  chmod 0755 "$2/fideslayer" || die "cannot set the mode of $2/fideslayer"
+  mkdir -p "$2" || die FL-INSTALL-FOLDER "cannot create $2." "Check that $2 is writable, then run the installer again."
+  cp "$1" "$2/fideslayer" || die FL-INSTALL-COPY "cannot copy to $2." "Check that $2 is writable, then run the installer again."
+  chmod 0755 "$2/fideslayer" || die FL-INSTALL-MODE "cannot set the mode of $2/fideslayer." "Check its permissions, then run the installer again."
 }
 
 main() {
   target=$(platform_target)
   asset="fideslayer-$target"
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/fideslayer-install.XXXXXX") || die "cannot create a temp folder"
-  trap 'rm -rf "$tmp"' EXIT
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/fideslayer-install.XXXXXX") || die FL-INSTALL-TEMP "cannot create a temp folder." "Check that ${TMPDIR:-/tmp} is writable, then run the installer again."
+  trap 'rm -rf "$tmp" || warn "FL-INSTALL-CLEANUP: $tmp could not be removed. Delete it by hand. [run $run]"' EXIT
   trap 'exit 1' INT TERM
 
   echo "Downloading $asset from the latest release."

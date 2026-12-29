@@ -11,9 +11,8 @@ mode=${1:-check}
 input=
 run=$(date -u +%Y%m%dT%H%M%SZ)-$$
 
-# Keep valid UTF-8 (Hebrew and other text stays readable). Drop invalid bytes.
-# Without iconv, use perl, which also keeps UTF-8; without either, fall back
-# to ASCII only.
+# Keep valid UTF-8 (Hebrew and other text stays readable). iconv drops invalid
+# bytes and perl replaces them with U+FFFD. Without either, keep ASCII only.
 sanitize() {
   if command -v iconv >/dev/null 2>&1; then
     iconv -c -f UTF-8 -t UTF-8
@@ -25,10 +24,10 @@ sanitize() {
 }
 
 # Block the merge: a check that cannot run must not pass. At session start
-# there is nothing to block, so only say it. Control bytes, quotes and
-# backslashes are removed, so the text needs no JSON escaping.
+# there is nothing to block, so only say it. Control bytes become spaces, and
+# quotes and backslashes are removed, so the text needs no JSON escaping.
 deny() {
-  why=$(printf '%s' "$1 [run $run]" | sanitize | LC_ALL=C tr -d '\000-\037\177"\\')
+  why=$(printf '%s' "$1 [run $run]" | sanitize | LC_ALL=C tr '\000-\037\177' ' ' | LC_ALL=C tr -d '"\\')
   if [ "$mode" = install ]; then
     printf 'FidesLayer: %s\n' "$why" >&2
     exit 1
@@ -68,7 +67,7 @@ fetch() {
   dir=${bin%/*}
   why=$(umask 077 && mkdir -p "$dir" 2>&1) || deny "cannot create the folder for the binary: $why (FL-PLUGIN-FOLDER)"
   tmp=$(mktemp -d "$dir/get.XXXXXX" 2>&1) || deny "cannot create a temporary folder: $tmp (FL-PLUGIN-FOLDER)"
-  trap 'rm -rf "$tmp"' EXIT
+  trap 'rm -rf "$tmp" || printf "FidesLayer: FL-PLUGIN-CLEANUP: %s could not be removed. Delete it by hand. [run %s]\n" "$tmp" "$run" >&2' EXIT
   for file in "$asset" "$asset.sha256"; do
     why=$(curl -fsSL --max-time 60 -o "$tmp/$file" "$releases/$version/$file" 2>&1) ||
       case $why in
@@ -77,9 +76,9 @@ fetch() {
       esac
   done
   if command -v sha256sum >/dev/null 2>&1; then
-    why=$(cd "$tmp" && sha256sum -c "$asset.sha256" 2>&1) || deny "the downloaded binary does not match its published checksum: $why. Try again. If it fails again, report it with the run code (FL-PLUGIN-CHECKSUM)"
+    why=$(cd "$tmp" && sha256sum -c "$asset.sha256" 2>&1) || { printf '%s\n' "$why" >&2; deny "the checksum did not match. Try again. If it fails again, report it with the error code (FL-PLUGIN-CHECKSUM)"; }
   else
-    why=$(cd "$tmp" && shasum -a 256 -c "$asset.sha256" 2>&1) || deny "the downloaded binary does not match its published checksum: $why. Try again. If it fails again, report it with the run code (FL-PLUGIN-CHECKSUM)"
+    why=$(cd "$tmp" && shasum -a 256 -c "$asset.sha256" 2>&1) || { printf '%s\n' "$why" >&2; deny "the checksum did not match. Try again. If it fails again, report it with the error code (FL-PLUGIN-CHECKSUM)"; }
   fi
   why=$({ chmod 755 "$tmp/$asset" && mv "$tmp/$asset" "$bin"; } 2>&1) || deny "cannot install the binary: $why (FL-PLUGIN-INSTALL)"
 }

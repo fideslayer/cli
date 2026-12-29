@@ -39,7 +39,7 @@ try {
     Stop-Install 'FL-INSTALL-CHECKSUM' "Cannot read the checksum of $name. $($_.Exception.Message.TrimEnd('.'))." 'Nothing was installed. Run the installer again.'
 }
 if ($actual -ne $expected) {
-    Stop-Install 'FL-INSTALL-CHECKSUM' "SHA256 mismatch for $name. Expected $expected, got $actual." 'Nothing was installed. Run the installer again.'
+    Stop-Install 'FL-INSTALL-MISMATCH' "SHA256 mismatch for $name. Expected $expected, got $actual." 'Nothing was installed. Run the installer again.'
 }
 
 # Check the build provenance when gh is installed.
