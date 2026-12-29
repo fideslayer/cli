@@ -310,7 +310,7 @@ if command -v pwsh >/dev/null 2>&1; then
   status=0
   # shellcheck disable=SC2016 # the $env: names are PowerShell, not sh
   env -i PATH="$PATH" HOME="$case_dir" TMPDIR="$case_dir/tmp" INSTALL_PS1="$here/../install.ps1" \
-    pwsh -NoProfile -Command 'function Invoke-WebRequest { throw "no network" }
+    pwsh -NoProfile -Command 'function Invoke-WebRequest { throw [System.Exception]::new("no network") }
 try { Invoke-Expression (Get-Content -Raw $env:INSTALL_PS1) } catch { "$_"; exit 1 }' \
     >"$log" 2>&1 || status=$?
   if [ "$status" -ne 0 ] && grep -q 'no network' "$log" &&

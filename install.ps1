@@ -10,11 +10,19 @@ $base = 'https://github.com/fideslayer/cli/releases/latest/download'
 
 # The run code goes into each error, so a report can name the run.
 $run = '{0}-{1}' -f [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ'), $PID
-function Stop-Install($id, $cause, $next) { throw "install.ps1: $cause $next ($id) [run $run]" }
+function Stop-Install($id, $cause, $next) {
+    # A typed error keeps the id. `throw` still stops `iex` and PowerShell 5.1.
+    $record = [System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new("install.ps1: $cause $next ($id) [run $run]"), $id, 'OperationStopped', $null)
+    throw $record
+}
 
 # A new, empty folder for the download.
 $dir = Join-Path ([IO.Path]::GetTempPath()) ('fideslayer-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
+try {
+    New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
+} catch {
+    Stop-Install 'FL-INSTALL-FOLDER' "Cannot create the folder $dir. $($_.Exception.Message.TrimEnd('.'))." 'Nothing was installed. Check that the temporary folder is writable, then run the installer again.'
+}
 $exe = Join-Path $dir $name
 $sum = "$exe.sha256"
 
@@ -26,8 +34,12 @@ try {
 }
 
 # Check the SHA256. The .sha256 file reads: "<hash>  <file name>".
-$expected = ((Get-Content -Path $sum -TotalCount 1) -split '\s+')[0].ToLower()
-$actual = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLower()
+try {
+    $expected = ((Get-Content -Path $sum -TotalCount 1) -split '\s+')[0].ToLower()
+    $actual = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLower()
+} catch {
+    Stop-Install 'FL-INSTALL-CHECKSUM' "Cannot read the checksum of $name. $($_.Exception.Message.TrimEnd('.'))." 'Nothing was installed. Run the installer again.'
+}
 if ($actual -ne $expected) {
     Stop-Install 'FL-INSTALL-CHECKSUM' "SHA256 mismatch for $name. Expected $expected, got $actual." 'Nothing was installed. Run the installer again.'
 }

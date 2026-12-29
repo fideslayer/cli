@@ -11,12 +11,21 @@ mode=${1:-check}
 input=
 run=$(date -u +%Y%m%dT%H%M%SZ)-$$
 
+# Keep valid UTF-8 (Hebrew and other text stays readable). Drop invalid bytes.
+# Without iconv, fall back to ASCII only.
+sanitize() {
+  if command -v iconv >/dev/null 2>&1; then
+    iconv -c -f UTF-8 -t UTF-8
+  else
+    LC_ALL=C tr -c '[:print:]' ' '
+  fi
+}
+
 # Block the merge: a check that cannot run must not pass. At session start
-# there is nothing to block, so only say it. Every byte that is not printable
-# ASCII becomes a space, and quotes and backslashes are removed, so the text
-# needs no JSON escaping.
+# there is nothing to block, so only say it. Control bytes, quotes and
+# backslashes are removed, so the text needs no JSON escaping.
 deny() {
-  why=$(printf '%s' "$1 [run $run]" | LC_ALL=C tr -c '[:print:]' ' ' | tr -d '"\\')
+  why=$(printf '%s' "$1 [run $run]" | sanitize | LC_ALL=C tr -d '\000-\037\177"\\')
   if [ "$mode" = install ]; then
     printf 'FidesLayer: %s\n' "$why" >&2
     exit 1
@@ -26,7 +35,7 @@ deny() {
 }
 
 if [ "$mode" != install ]; then
-  input=$(cat)
+  input=$(cat) || deny "cannot read the tool call from the hook input (FL-PLUGIN-INPUT). Try the call again."
   # Most tool calls merge nothing. They need no binary and no download. Only
   # the tool call is searched: the working folder's name is no command.
   call=${input#*'"tool_input"'}
@@ -65,9 +74,9 @@ fetch() {
       esac
   done
   if command -v sha256sum >/dev/null 2>&1; then
-    why=$(cd "$tmp" && sha256sum -c "$asset.sha256" 2>&1) || deny "the downloaded binary failed its checksum check: $why. Try again. If no checksum tool was found, install sha256sum or shasum (FL-PLUGIN-CHECKSUM)"
+    why=$(cd "$tmp" && sha256sum -c "$asset.sha256" 2>&1) || deny "the downloaded binary does not match its published checksum: $why. Try again. If it fails again, report it with the run code (FL-PLUGIN-CHECKSUM)"
   else
-    why=$(cd "$tmp" && shasum -a 256 -c "$asset.sha256" 2>&1) || deny "the downloaded binary failed its checksum check: $why. Try again. If no checksum tool was found, install sha256sum or shasum (FL-PLUGIN-CHECKSUM)"
+    why=$(cd "$tmp" && shasum -a 256 -c "$asset.sha256" 2>&1) || deny "the downloaded binary does not match its published checksum: $why. Try again. If it fails again, report it with the run code (FL-PLUGIN-CHECKSUM)"
   fi
   why=$({ chmod 755 "$tmp/$asset" && mv "$tmp/$asset" "$bin"; } 2>&1) || deny "cannot install the binary: $why (FL-PLUGIN-INSTALL)"
 }
@@ -77,7 +86,7 @@ fetch() {
 # Scripts that merge without naming gh in the command (a Rein program's merge
 # script) call ~/.fideslayer/fideslayer. Never replace a `hook install` copy.
 if [ -L "$state/fideslayer" ] || [ ! -e "$state/fideslayer" ]; then
-  why=$(ln -sfn "$bin" "$state/fideslayer" 2>&1) || deny "cannot link ~/.fideslayer/fideslayer: $why (FL-PLUGIN-LINK)"
+  why=$(ln -sfn "$bin" "$state/fideslayer" 2>&1) || deny "cannot link ~/.fideslayer/fideslayer: $why. Check that ~/.fideslayer is writable, then try again (FL-PLUGIN-LINK)"
 fi
 
 [ "$mode" = install ] && exit 0
@@ -86,6 +95,6 @@ printf '%s' "$input" | "$bin" merge check
 status=$?
 # 2 blocks. Any other failure of the check must block too.
 [ "$status" -eq 0 ] || {
-  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked (FL-PLUGIN-CHECK) [run %s]\n' "$status" "$run" >&2
+  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked. Run the merge check by hand to see its output (FL-PLUGIN-CHECK) [run %s]\n' "$status" "$run" >&2
   exit 2
 }

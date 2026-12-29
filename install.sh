@@ -39,13 +39,13 @@ sha256_check() {
   elif command -v shasum >/dev/null 2>&1; then
     (cd "$1" && shasum -a 256 -c "$2" >/dev/null) || die "checksum mismatch for $2. Nothing was installed. Run the installer again."
   else
-    die "need sha256sum or shasum to check the download"
+    die "need sha256sum or shasum to check the download. Nothing was installed. Install one of them, then run the installer again."
   fi
 }
 
 # download <url> <file>
 download() {
-  curl -fsSL -o "$2" "$1" || die "download failed: $1"
+  curl -fsSL -o "$2" "$1" || die "download failed: $1. Nothing was installed. Check the connection to github.com, then run the installer again."
 }
 
 # warn <message>: prints a warning to stderr.
@@ -70,7 +70,7 @@ verify_attestation() {
     return 0
   fi
   gh attestation verify "$1" --repo "$REPO" ||
-    die "build provenance check failed for the downloaded binary: it is not a verified build of $REPO"
+    die "build provenance check failed for the downloaded binary: it is not a verified build of $REPO. Nothing was installed. If gh is not signed in, run gh auth login, then run the installer again."
   echo "Build provenance verified with gh."
 }
 

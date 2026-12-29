@@ -120,6 +120,33 @@ fn a_checksum_failure_puts_the_tool_output_in_valid_json() {
     assert!(reason.contains("CLEARWORD"), "{reason}");
 }
 
+/// Stands in for `sha256sum -c`: prints Hebrew text, a carriage return and a control byte.
+const SHA256SUM_HEBREW: &str = r#"#!/bin/sh
+[ "$1" = -c ] || exit 0
+printf 'אופק\r\001 done\n' >&2
+exit 127
+"#;
+
+#[test]
+fn a_checksum_failure_keeps_hebrew_and_drops_control_bytes() {
+    let plugin = Plugin::new();
+    let sum = plugin.home.path().join("sha256sum");
+    std::fs::write(&sum, SHA256SUM_HEBREW).unwrap();
+    std::fs::set_permissions(&sum, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let out = plugin.run(input, &[], false);
+    assert!(out.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("valid JSON");
+    let reason = json["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap();
+    assert!(reason.contains("אופק"), "{reason}");
+    assert!(
+        !reason.contains('\r') && !reason.contains('\u{1}'),
+        "{reason:?}"
+    );
+}
+
 #[test]
 fn session_start_links_the_binary() {
     let plugin = Plugin::new();
