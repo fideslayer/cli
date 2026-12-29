@@ -198,6 +198,49 @@ fn an_access_token_from_the_environment_wins() {
     assert_eq!(source.token().unwrap(), "env-token");
 }
 
+#[test]
+fn broken_setup_answers_a_claude_code_deny() {
+    use std::process::{Command, Stdio};
+
+    let out = Command::new(env!("CARGO_BIN_EXE_fideslayer"))
+        .args(["merge", "check"])
+        .env_clear()
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let reason = answer["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap();
+    assert!(reason.starts_with("fideslayer: "), "{reason}");
+    assert_eq!(
+        answer,
+        json!({ "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }})
+    );
+}
+
+#[test]
+fn broken_setup_for_another_caller_blocks_with_exit_2() {
+    use std::process::{Command, Stdio};
+
+    let out = Command::new(env!("CARGO_BIN_EXE_fideslayer"))
+        .args(["merge", "check"])
+        .env_clear()
+        .env("CURSOR_SESSION_ID", "1")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("fideslayer: "), "{stderr}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_token_that_is_not_text_is_never_printed() {
