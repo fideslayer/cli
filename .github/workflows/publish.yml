@@ -59,9 +59,18 @@ jobs:
               echo "GitHub gave no OIDC token, so crates.io cannot trust this workflow. Run the job again. Run id: $GITHUB_RUN_ID." >&2
               exit 1
             fi
-            token=$(curl -sSf -X POST https://crates.io/api/v1/trusted_publishing/tokens \
+            # crates.io answers 403 to the default curl User-Agent, before it reads the token.
+            reply=$(curl -sS -A 'fideslayer-cli-publish' -w '\n%{http_code}' \
+              -X POST https://crates.io/api/v1/trusted_publishing/tokens \
               -H 'Content-Type: application/json' \
-              -d "$(jq -n --arg jwt "$oidc" '{jwt: $jwt}')" | jq -r '.token')
+              -d "$(jq -n --arg jwt "$oidc" '{jwt: $jwt}')")
+            status=${reply##*$'\n'}
+            body=${reply%$'\n'*}
+            if [ "$status" != 200 ]; then
+              echo "crates.io refused the token exchange with HTTP $status: $body. Fix the cause that it names, then run the job again. Run id: $GITHUB_RUN_ID." >&2
+              exit 1
+            fi
+            token=$(jq -r '.token' <<<"$body")
           fi
           if [ -z "$token" ] || [ "$token" = "null" ]; then
             echo "crates.io gave no publish token. Check the trusted publisher of the crate on crates.io. Run id: $GITHUB_RUN_ID." >&2
