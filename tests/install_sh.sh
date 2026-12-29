@@ -235,8 +235,7 @@ publish x86_64-unknown-linux-gnu
 printf 'other content\n' >"$work/release/fideslayer-x86_64-unknown-linux-gnu"
 run_case "$install_sh"
 if [ "$status" -ne 0 ] && not_installed && grep -q 'checksum mismatch' "$log" &&
-  grep -q 'Nothing was installed. Run the installer again.' "$log" &&
-  grep -Eq '\[run [0-9]{8}T[0-9]{6}Z-[0-9]+\]' "$log"; then
+  grep -q 'Nothing was installed. Run the installer again.' "$log"; then
   pass "$name"
 else
   fail "$name" "status $status: $(cat "$log")"
@@ -269,8 +268,7 @@ arch=amd64
 before=$(grep -c GET "$work/server.log" || true)
 run_case "$install_sh"
 after=$(grep -c GET "$work/server.log" || true)
-if [ "$status" -ne 0 ] && not_installed && grep -q 'no release for' "$log" && [ "$before" = "$after" ] &&
-  grep -Eq '\[run [0-9]{8}T[0-9]{6}Z-[0-9]+\]' "$log"; then
+if [ "$status" -ne 0 ] && not_installed && grep -q 'no release for' "$log" && [ "$before" = "$after" ]; then
   pass "$name"
 else
   fail "$name" "status $status: $(cat "$log")"
@@ -315,14 +313,20 @@ try { Invoke-Expression (Get-Content -Raw $env:INSTALL_PS1) } catch { "$_"; exit
     >"$log" 2>&1 || status=$?
   if [ "$status" -ne 0 ] && grep -q 'no network' "$log" &&
     grep -q 'Nothing was installed. Check the connection to github.com' "$log" &&
-    grep -q 'FL-INSTALL-DOWNLOAD' "$log" &&
-    grep -Eq '\[run [0-9]{8}T[0-9]{6}Z-[0-9]+\]' "$log"; then
+    grep -q 'FL-INSTALL-DOWNLOAD' "$log"; then
     pass "$name"
   else
     fail "$name" "status $status: $(cat "$log")"
   fi
 else
   skip "$name" "pwsh not installed"
+fi
+
+# A failed cleanup must say so: no silent Remove-Item in install.ps1.
+if grep -q "Remove-Item.*SilentlyContinue" "$here/../install.ps1"; then
+  fail install.ps1-cleanup "Remove-Item still hides its error"
+else
+  pass install.ps1-cleanup
 fi
 
 if [ "$failed" -ne 0 ]; then

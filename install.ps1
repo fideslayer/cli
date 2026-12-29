@@ -8,11 +8,9 @@
 $name = 'fideslayer-x86_64-pc-windows-msvc.exe'
 $base = 'https://github.com/fideslayer/cli/releases/latest/download'
 
-# The run code goes into each error, so a report can name the run.
-$run = '{0}-{1}' -f [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ'), $PID
 function Stop-Install($id, $cause, $next) {
     # A typed error keeps the id. `throw` still stops `iex` and PowerShell 5.1.
-    $record = [System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new("install.ps1: $cause $next ($id) [run $run]"), $id, 'OperationStopped', $null)
+    $record = [System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new("install.ps1: $cause $next ($id)"), $id, 'OperationStopped', $null)
     throw $record
 }
 
@@ -59,4 +57,8 @@ if ($LASTEXITCODE -ne 0) {
     Stop-Install 'FL-INSTALL-HOOK' "hook install failed with exit code $LASTEXITCODE." 'Read the message above, then run the installer again.'
 }
 
-Remove-Item -Path $dir -Recurse -Force -ErrorAction SilentlyContinue
+try {
+    Remove-Item -Path $dir -Recurse -Force -ErrorAction Stop
+} catch {
+    Write-Warning "FL-INSTALL-CLEANUP: the installed program is in place, but $dir could not be removed ($($_.Exception.Message)). Delete it by hand."
+}
