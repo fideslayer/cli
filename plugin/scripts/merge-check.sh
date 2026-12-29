@@ -12,10 +12,13 @@ input=
 run=$(date -u +%Y%m%dT%H%M%SZ)-$$
 
 # Keep valid UTF-8 (Hebrew and other text stays readable). Drop invalid bytes.
-# Without iconv, fall back to ASCII only.
+# Without iconv, use perl, which also keeps UTF-8; without either, fall back
+# to ASCII only.
 sanitize() {
   if command -v iconv >/dev/null 2>&1; then
     iconv -c -f UTF-8 -t UTF-8
+  elif command -v perl >/dev/null 2>&1; then
+    perl -MEncode -pe '$_ = encode("UTF-8", decode("UTF-8", $_, Encode::FB_DEFAULT))'
   else
     LC_ALL=C tr -c '[:print:]' ' '
   fi
