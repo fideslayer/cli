@@ -4,6 +4,9 @@ on:
   push:
     tags: ["v*"]
 
+env:
+  ON_ERR: 'echo "::error::Step failed: exit $? from \"$BASH_COMMAND\" at line $LINENO. Read the error above, fix it, then re-run the failed jobs. If it fails again, open an issue with this run id. (run $GITHUB_RUN_ID)"'
+
 permissions:
   contents: read
 
@@ -38,11 +41,18 @@ jobs:
         with:
           submodules: true
       - name: Add the target
-        run: rustup target add ${{ matrix.target }}
-      - run: cargo build --release --locked --target ${{ matrix.target }}
+        shell: bash
+        run: |
+          trap "$ON_ERR" ERR
+          rustup target add ${{ matrix.target }}
+      - shell: bash
+        run: |
+          trap "$ON_ERR" ERR
+          cargo build --release --locked --target ${{ matrix.target }}
       - name: Copy the binary and write its checksum
         shell: bash
         run: |
+          trap "$ON_ERR" ERR
           dist_name="fideslayer-${{ matrix.target }}${{ matrix.ext }}"
           mkdir -p dist
           cp "target/${{ matrix.target }}/release/fideslayer${{ matrix.ext }}" "dist/${dist_name}"
