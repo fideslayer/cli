@@ -64,7 +64,7 @@ jobs:
         run: |
           failed="Release run $GITHUB_RUN_ID failed (release-please: $RELEASE_PLEASE, build: $BUILD, publish: $PUBLISH, tag: ${TAG:-none})."
           if [ -z "$TAG" ]; then
-            echo "::error::$failed release-please reported no release. Read its log, fix the cause, then use Re-run failed jobs."
+            echo "::error::$failed release-please reported no release. Read its log, fix the cause, then use Re-run failed jobs. A re-run does not build a draft release that already exists for the new version: delete the draft and its tag, set the label 'autorelease: pending' on the merged release pull request, then use Re-run all jobs."
           else
-            echo "::error::$failed For a transient cause, use Re-run failed jobs. If a draft release exists and build was skipped, delete the draft and its tag, set the label 'autorelease: pending' on the merged release pull request, then use Re-run all jobs."
+            echo "::error::$failed For a transient cause, use Re-run failed jobs. A re-run uses the same tag and workflow, so a code or workflow fix needs a new version."
           fi
