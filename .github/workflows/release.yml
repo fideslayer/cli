@@ -82,5 +82,10 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           trap 'echo "::error::Publish release $TAG failed: exit $? from \"$BASH_COMMAND\". The release can still be a draft with assets missing, and crates.io gets this version only after this job passes. Fix the cause, then use Re-run failed jobs (not Re-run all jobs). (run $GITHUB_RUN_ID)"' ERR
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+          if [ "$draft" != true ]; then
+            echo "::error::Release $TAG is already published, so its assets are not replaced. Nothing to do if they are complete. If one is missing, release a new version. (run $GITHUB_RUN_ID)"
+            exit 1
+          fi
           gh release upload "$TAG" dist/* --clobber
           gh release edit "$TAG" --draft=false --latest

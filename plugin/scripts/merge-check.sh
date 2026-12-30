@@ -66,12 +66,19 @@ fetch() {
           [ "$1" != latest/download ] || deny "the fideslayer $version release is not published and the latest release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)"
           # Fall back only if the API says the release is not published (404
           # for a draft). The release web page answers 200 for a bare tag.
-          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://api.github.com/repos/fideslayer/cli/releases/tags/$version" 2>&1)
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://api.github.com/repos/fideslayer/cli/releases/tags/$version" 2>"$tmp/api.err")
           [ "$code" != 200 ] || deny "the fideslayer $version release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)"
-          [ "$code" = 404 ] || deny "cannot check whether the fideslayer $version release is published: $code. In a cloud session, allow api.github.com (FL-PLUGIN-DOWNLOAD)"
+          unchecked="cannot check whether the fideslayer $version release is published"
+          case $code in
+            404) ;;
+            403 | 429) deny "$unchecked: GitHub limited the release lookup (HTTP $code). Try again later (FL-PLUGIN-DOWNLOAD)" ;;
+            000) deny "$unchecked: $(cat "$tmp/api.err"). In a cloud session, allow api.github.com (FL-PLUGIN-DOWNLOAD)" ;;
+            *) deny "$unchecked: GitHub answered HTTP $code. Try again later (FL-PLUGIN-DOWNLOAD)" ;;
+          esac
           # main names a new version before its release is published. Use the
           # last published binary, and do not keep it as this version. It is
           # reused only while the check above still answers 404.
+          printf 'FidesLayer: the %s release is not published, so the check uses the latest release binary (FL-PLUGIN-UNPUBLISHED) [run %s]\n' "$version" "$run" >&2
           rm -rf "$tmp"
           bin="$state/plugin/$version-unpublished/fideslayer"
           [ ! -x "$bin" ] || return 0

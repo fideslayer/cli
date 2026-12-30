@@ -106,7 +106,10 @@ fn an_unpublished_version_uses_the_latest_release() {
     let plugin = Plugin::new();
     std::fs::write(plugin.home.path().join("unpublished"), "").unwrap();
     let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
-    assert_eq!(plugin.stdout(input, false), "checked\n");
+    let out = plugin.run(input, &[], false);
+    assert_eq!(out.stdout, b"checked\n");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("FL-PLUGIN-UNPUBLISHED"), "{err}");
     // The next call reuses that binary, and never as the pinned version.
     let plugins = plugin.home.path().join(".fideslayer/plugin");
     let version = concat!("v", env!("CARGO_PKG_VERSION"));
@@ -127,6 +130,11 @@ fn only_an_unpublished_version_falls_back() {
         let out = plugin.stdout(input, false);
         assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
         assert!(out.contains(code), "{out}");
+        assert_eq!(
+            out.contains("limited the release lookup"),
+            status == "403",
+            "{out}"
+        );
     }
 }
 
