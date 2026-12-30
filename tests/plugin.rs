@@ -128,6 +128,7 @@ fn an_unpublished_version_uses_the_latest_release() {
         .and_then(|rest| rest.strip_suffix("\"}\n"))
         .unwrap();
     assert!(note.contains("FL-PLUGIN-UNPUBLISHED"), "{note}");
+    assert!(note.contains("is not published"), "{note}");
     for answer in ["{}", r#"{"a":1,"systemMessage":"own"}"#] {
         assert_eq!(check(answer), format!("{answer}\n"));
     }
@@ -136,6 +137,8 @@ fn an_unpublished_version_uses_the_latest_release() {
         std::fs::write(plugin.home.path().join("api"), status).unwrap();
         let out = check("");
         assert!(out.contains("FL-PLUGIN-UNPUBLISHED"), "{status}: {out}");
+        assert!(!out.contains("is not published"), "{status}: {out}");
+        assert!(out.contains(&format!("(HTTP {status})")), "{out}");
     }
 }
 
