@@ -9,6 +9,8 @@ use crate::config::{SIGN_IN_HINT, TOKEN_VAR, sign_in_hint};
 pub enum Error {
     #[error("{0} is not set; set it to your home folder")]
     NoHome(&'static str),
+    #[error("cannot find the path of this program; start it by its full path, then try again")]
+    NoProgramPath(#[source] io::Error),
     /// Holds no source: the value is a secret.
     #[error("{} is not valid text; set it again", TOKEN_VAR)]
     TokenNotText,
@@ -27,6 +29,17 @@ pub enum Error {
         path: PathBuf,
         source: io::Error,
     },
+    #[error(
+        "cannot replace the program, and cannot move the old one back ({restore}); rename {} to {}, then try again",
+        old.display(),
+        dst.display()
+    )]
+    OldProgram {
+        old: PathBuf,
+        dst: PathBuf,
+        restore: io::Error,
+        source: io::Error,
+    },
     #[error("{} is not valid JSON; fix it, then try again", path.display())]
     FileNotJson {
         path: PathBuf,
@@ -39,8 +52,13 @@ pub enum Error {
         part: &'static str,
         kind: &'static str,
     },
-    #[error("{step} returned HTTP {status}; try again in a minute")]
-    SignInHttp { step: &'static str, status: u16 },
+    #[error("{step} returned HTTP {status}{detail}; try again in a minute")]
+    SignInHttp {
+        step: &'static str,
+        status: u16,
+        /// Empty, or ": " and the server's text.
+        detail: String,
+    },
     #[error("the sign-in answer has no {0}; try again in a minute")]
     MissingInAnswer(&'static str),
     #[error("the sign-in address is not valid; try again in a minute")]
@@ -81,6 +99,9 @@ pub enum Error {
         /// The code of this error in the server log.
         trace_id: Option<String>,
     },
+    /// The API answered with an error status and no reason in its answer.
+    #[error("{0}: FidesLayer gave no reason; try again in a minute")]
+    ApiNoReason(ureq::http::StatusCode),
 }
 
 impl Error {

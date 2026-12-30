@@ -1,7 +1,6 @@
 //! `fideslayer hook install`: put the hook in Claude Code, then sign in.
 
 use std::io::{self, Write};
-use std::path::Path;
 
 use crate::account::login;
 use crate::commands::install;
@@ -9,8 +8,7 @@ use crate::config::Config;
 use crate::error::Error;
 
 pub fn install(config: &Config) -> Result<(), Error> {
-    let exe = std::env::current_exe()
-        .map_err(Error::file("find", Path::new("the fideslayer program")))?;
+    let exe = std::env::current_exe().map_err(Error::NoProgramPath)?;
     let settings = install::install(config, &exe)?;
     println!("Installed the hook in {}.", settings.display());
     sign_in(config)
@@ -20,8 +18,13 @@ pub fn install(config: &Config) -> Result<(), Error> {
 pub fn sign_in(config: &Config) -> Result<(), Error> {
     login::login(config, &mut |url| {
         println!("Sign in at this address if the browser does not open:\n{url}");
-        let _ = webbrowser::open(url);
-        let _ = io::stdout().flush();
+        // Sign-in goes on: the address is on the screen.
+        if let Err(err) = webbrowser::open(url) {
+            eprintln!("fideslayer: cannot open the browser ({err}); open the address above");
+        }
+        if let Err(err) = io::stdout().flush() {
+            eprintln!("fideslayer: cannot show the sign-in address ({err})");
+        }
     })?;
     println!(
         "Signed in. Tokens are stored in {}.",
