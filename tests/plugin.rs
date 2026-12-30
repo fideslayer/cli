@@ -95,6 +95,18 @@ fn a_failed_download_denies_the_merge() {
 }
 
 #[test]
+fn a_folder_that_cannot_be_created_denies_with_a_next_step() {
+    let plugin = Plugin::new();
+    // A file where the state folder belongs makes `mkdir -p` fail.
+    std::fs::write(plugin.home.path().join(".fideslayer"), "").unwrap();
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let out = plugin.stdout(input, false);
+    assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
+    assert!(out.contains("FL-PLUGIN-FOLDER"), "{out}");
+    assert!(out.contains("is writable and the disk has space"), "{out}");
+}
+
+#[test]
 fn session_start_links_the_binary() {
     let plugin = Plugin::new();
     assert!(plugin.run("", &["install"], false).status.success());

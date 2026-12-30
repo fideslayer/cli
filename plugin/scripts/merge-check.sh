@@ -53,7 +53,7 @@ fetch() {
   esac
   asset="fideslayer-$target"
   dir=${bin%/*}
-  why=$(umask 077 && mkdir -p "$dir" 2>&1) || deny "cannot create the folder for the binary: $why (FL-PLUGIN-FOLDER)"
+  why=$(umask 077 && mkdir -p "$dir" 2>&1) || deny "cannot create the folder for the binary: $why. Check that ~/.fideslayer is writable and the disk has space, then try again (FL-PLUGIN-FOLDER)"
   tmp=$(mktemp -d "$dir/get.XXXXXX" 2>&1) || deny "cannot create a temporary folder: $tmp (FL-PLUGIN-FOLDER)"
   trap 'rm -rf "$tmp"' EXIT
   for file in "$asset" "$asset.sha256"; do
