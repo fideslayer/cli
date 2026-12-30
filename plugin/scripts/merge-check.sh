@@ -8,7 +8,7 @@ set -u
 # x-release-please-start-version
 version=v0.3.0
 # x-release-please-end
-releases=https://github.com/fideslayer/cli/releases/download
+releases=https://github.com/fideslayer/cli/releases
 mode=${1:-check}
 input=
 run=$(date -u +%Y%m%dT%H%M%SZ)-$$
@@ -46,6 +46,7 @@ fi
 state="$HOME/.fideslayer"
 bin="$state/plugin/$version/fideslayer"
 
+# $1 is the release: download/<tag> or latest/download.
 fetch() {
   case $(uname -s)-$(uname -m) in
     Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
@@ -59,9 +60,17 @@ fetch() {
   tmp=$(mktemp -d "$dir/get.XXXXXX" 2>&1) || deny "cannot create a temporary folder: $tmp (FL-PLUGIN-FOLDER)"
   trap 'rm -rf "$tmp"' EXIT
   for file in "$asset" "$asset.sha256"; do
-    why=$(curl -fsSL --max-time 60 -o "$tmp/$file" "$releases/$version/$file" 2>&1) ||
+    why=$(curl -fsSL --max-time 60 -o "$tmp/$file" "$releases/$1/$file" 2>&1) ||
       case $why in
-        *"error: 404"* | *"(22) 404"*) deny "the fideslayer $version release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)" ;;
+        *"error: 404"* | *"(22) 404"*)
+          [ "$1" != latest/download ] || deny "the fideslayer $version release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)"
+          # main names a new version before its release is published. Use the
+          # last published binary, and do not keep it as this version.
+          rm -rf "$tmp"
+          bin="$state/plugin/latest/fideslayer"
+          fetch latest/download
+          return
+          ;;
         *) deny "cannot get the fideslayer $version binary: $why. In a cloud session, allow github.com and release-assets.githubusercontent.com (FL-PLUGIN-DOWNLOAD)" ;;
       esac
   done
@@ -73,7 +82,7 @@ fetch() {
   why=$({ chmod 755 "$tmp/$asset" && mv "$tmp/$asset" "$bin"; } 2>&1) || deny "cannot install the binary: $why (FL-PLUGIN-INSTALL)"
 }
 
-[ -x "$bin" ] || fetch
+[ -x "$bin" ] || fetch "download/$version"
 
 # Scripts that merge without naming gh in the command (a Rein program's merge
 # script) call ~/.fideslayer/fideslayer. Never replace a `hook install` copy.

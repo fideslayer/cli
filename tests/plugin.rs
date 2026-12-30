@@ -8,7 +8,9 @@ use std::process::{Command, Output, Stdio};
 
 /// Writes a binary that prints `checked`, then its checksum.
 const CURL: &str = r#"#!/bin/sh
+for url; do :; done
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+case ${UNPUBLISHED:+$url} in */releases/download/*) echo 'curl: (22) error: 404' >&2; exit 22 ;; esac
 [ -z "${FAIL:-}" ] || { echo 'curl: (22) error: 404' >&2; exit 22; }
 case $out in
   *.sha256) cd "${out%/*}" && name=${out##*/} && name=${name%.sha256} &&
@@ -52,6 +54,9 @@ impl Plugin {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if self.home.path().join("unpublished").exists() {
+            command.env("UNPUBLISHED", "1");
+        }
         if fail {
             command.env("FAIL", "1");
         }
@@ -92,6 +97,21 @@ fn a_failed_download_denies_the_merge() {
     let out = Plugin::new().stdout(input, true);
     assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
     assert!(out.contains("FL-PLUGIN-RELEASE"), "{out}");
+}
+
+#[test]
+fn an_unpublished_version_uses_the_latest_release() {
+    let plugin = Plugin::new();
+    std::fs::write(plugin.home.path().join("unpublished"), "").unwrap();
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    assert_eq!(plugin.stdout(input, false), "checked\n");
+    assert!(
+        plugin
+            .home
+            .path()
+            .join(".fideslayer/plugin/latest")
+            .exists()
+    );
 }
 
 #[test]

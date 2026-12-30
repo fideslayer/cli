@@ -37,8 +37,9 @@ jobs:
       id-token: write
       attestations: write
 
+  # crates.io keeps a version for ever, so publish only after the binaries are out.
   publish:
-    needs: release-please
+    needs: [release-please, build]
     if: needs.release-please.outputs.release_created == 'true'
     uses: ./.github/workflows/publish.yml
     with:

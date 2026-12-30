@@ -3,6 +3,11 @@ name: Publish
 on:
   pull_request:
     paths: ["Cargo.*", "src/**", "tests/**", "examples/**", "README.md", "LICENSE*", "openapi.json", "registry", ".github/workflows/publish.yml"]
+  # A release pull request made with GITHUB_TOKEN gets no pull_request run.
+  # This dry run fails on main, before the tag exists.
+  push:
+    branches: [main]
+    paths: ["Cargo.*", "src/**", "tests/**", "examples/**", "README.md", "LICENSE*", "openapi.json", "registry", ".github/workflows/publish.yml"]
   workflow_call:
     inputs:
       tag:
