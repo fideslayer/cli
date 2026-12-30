@@ -115,8 +115,17 @@ fn an_unpublished_version_uses_the_latest_release() {
     let version = concat!("v", env!("CARGO_PKG_VERSION"));
     assert!(!plugins.join(version).join("fideslayer").exists());
     let cached = plugins.join(format!("{version}-unpublished/fideslayer"));
-    std::fs::write(cached, "#!/bin/sh\ncat >/dev/null; echo cached\n").unwrap();
-    assert_eq!(plugin.stdout(input, false), "cached\n");
+    std::fs::write(
+        cached,
+        "#!/bin/sh\ncat >/dev/null; echo '{\"decision\":\"cached\"}'\n",
+    )
+    .unwrap();
+    let out = plugin.stdout(input, false);
+    assert!(
+        out.starts_with(r#"{"systemMessage":"FidesLayer: "#),
+        "{out}"
+    );
+    assert!(out.ends_with("\"decision\":\"cached\"}\n"), "{out}");
 }
 
 #[test]

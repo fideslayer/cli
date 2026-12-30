@@ -28,7 +28,8 @@ jobs:
   # A tag made with GITHUB_TOKEN starts no workflow, and crates.io trusted publishing checks this file name.
   build:
     needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    # A release can exist when a later step of release-please fails.
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
@@ -40,7 +41,7 @@ jobs:
   # crates.io keeps a version for ever, so publish only after the binaries are out.
   publish:
     needs: [release-please, build]
-    if: needs.release-please.outputs.release_created == 'true'
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     uses: ./.github/workflows/publish.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
@@ -48,3 +49,17 @@ jobs:
     permissions:
       contents: read
       id-token: write
+
+  report:
+    needs: [release-please, build, publish]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          RELEASE_PLEASE: ${{ needs.release-please.result }}
+          BUILD: ${{ needs.build.result }}
+          PUBLISH: ${{ needs.publish.result }}
+        run: |
+          echo "::error::Release run $GITHUB_RUN_ID failed (release-please: $RELEASE_PLEASE, build: $BUILD, publish: $PUBLISH, tag: ${TAG:-none}). A tag can be left with a draft release, and crates.io may not have the version. For a transient cause, use Re-run failed jobs. A re-run uses the same tag and workflow, so a code or workflow fix needs a new version. If a draft release exists and build was skipped, delete the draft and its tag, set the label 'autorelease: pending' on the merged release pull request, then use Re-run all jobs."

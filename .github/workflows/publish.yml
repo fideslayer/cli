@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ["Cargo.*", "src/**", "tests/**", "examples/**", "README.md", "LICENSE*", "openapi.json", "registry", ".github/workflows/publish.yml"]
   # A release pull request made with GITHUB_TOKEN gets no pull_request run.
-  # This dry run fails on main, before the tag exists.
+  # This reports a broken `cargo publish --dry-run` on main. It does not gate a release.
   push:
     branches: [main]
     paths: ["Cargo.*", "src/**", "tests/**", "examples/**", "README.md", "LICENSE*", "openapi.json", "registry", ".github/workflows/publish.yml"]
@@ -54,7 +54,7 @@ jobs:
         run: |
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
           if [ "$TAG" != "v$version" ]; then
-            echo "Tag $TAG does not match crate version $version. Release-please sets both, so check the release pull request. Run id: $GITHUB_RUN_ID." >&2
+            echo "Tag $TAG does not match crate version $version. Release-please sets both. Correct the version files, then release a new version. Run id: $GITHUB_RUN_ID." >&2
             exit 1
           fi
       - name: Publish to crates.io

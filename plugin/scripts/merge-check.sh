@@ -12,6 +12,7 @@ releases=https://github.com/fideslayer/cli/releases
 mode=${1:-check}
 input=
 run=$(date -u +%Y%m%dT%H%M%SZ)-$$
+note=
 
 # Block the merge: a check that cannot run must not pass. At session start
 # there is nothing to block, so only say it. Quotes, backslashes and line
@@ -78,14 +79,18 @@ fetch() {
           # main names a new version before its release is published. Use the
           # last published binary, and do not keep it as this version. It is
           # reused only while the check above still answers 404.
-          printf 'FidesLayer: the %s release is not published, so the check uses the latest release binary (FL-PLUGIN-UNPUBLISHED) [run %s]\n' "$version" "$run" >&2
+          note="FidesLayer: the $version release is not published, so the check uses the latest release binary (FL-PLUGIN-UNPUBLISHED) [run $run]"
+          printf '%s\n' "$note" >&2
           rm -rf "$tmp"
           bin="$state/plugin/$version-unpublished/fideslayer"
           [ ! -x "$bin" ] || return 0
           fetch latest/download
           return
           ;;
-        *) deny "cannot get the fideslayer $version binary: $why. In a cloud session, allow github.com and release-assets.githubusercontent.com (FL-PLUGIN-DOWNLOAD)" ;;
+        *)
+          what="the fideslayer $version binary"
+          [ "$1" != latest/download ] || what="the latest release binary"
+          deny "cannot get $what: $why. In a cloud session, allow github.com and release-assets.githubusercontent.com (FL-PLUGIN-DOWNLOAD)" ;;
       esac
   done
   if command -v sha256sum >/dev/null 2>&1; then
@@ -104,10 +109,24 @@ if [ -L "$state/fideslayer" ] || [ ! -e "$state/fideslayer" ]; then
   why=$(ln -sfn "$bin" "$state/fideslayer" 2>&1) || deny "cannot link ~/.fideslayer/fideslayer: $why (FL-PLUGIN-LINK)"
 fi
 
-[ "$mode" = install ] && exit 0
+# Claude Code hides the stderr of a hook that passes, so a note also goes in
+# the hook answer.
+if [ "$mode" = install ]; then
+  [ -z "$note" ] || printf '{"systemMessage":"%s"}\n' "$note"
+  exit 0
+fi
 
-printf '%s' "$input" | "$bin" merge check
+out=$(printf '%s' "$input" | "$bin" merge check)
 status=$?
+if [ -n "$note" ] && [ "$status" -eq 0 ]; then
+  case $out in
+    '') out="{\"systemMessage\":\"$note\"}" ;;
+    # The check's own warning: a second key with this name would hide the note.
+    '{"systemMessage":"'*) out="{\"systemMessage\":\"$note ${out#*:\"}" ;;
+    '{'*) out="{\"systemMessage\":\"$note\",${out#?}" ;;
+  esac
+fi
+[ -z "$out" ] || printf '%s\n' "$out"
 # 2 blocks. Any other failure of the check must block too.
 [ "$status" -eq 0 ] || {
   printf 'FidesLayer: the merge check failed with status %s, so the call is blocked (FL-PLUGIN-CHECK) [run %s]\n' "$status" "$run" >&2
