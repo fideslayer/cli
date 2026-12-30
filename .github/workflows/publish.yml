@@ -63,7 +63,10 @@ jobs:
             reply=$(curl -sS -A 'fideslayer-cli-publish' -w '\n%{http_code}' \
               -X POST https://crates.io/api/v1/trusted_publishing/tokens \
               -H 'Content-Type: application/json' \
-              -d "$(jq -n --arg jwt "$oidc" '{jwt: $jwt}')")
+              -d "$(jq -n --arg jwt "$oidc" '{jwt: $jwt}')") || {
+              echo "The workflow could not reach crates.io for the token exchange. Run the job again. Run id: $GITHUB_RUN_ID." >&2
+              exit 1
+            }
             status=${reply##*$'\n'}
             body=${reply%$'\n'*}
             if [ "$status" != 200 ]; then
