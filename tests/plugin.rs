@@ -98,7 +98,7 @@ fn a_failed_download_denies_the_merge() {
     let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
     let out = Plugin::new().stdout(input, true);
     assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
-    assert!(out.contains("FL-PLUGIN-RELEASE"), "{out}");
+    assert!(out.contains("FL-PLUGIN-LATEST-RELEASE"), "{out}");
 }
 
 #[test]
