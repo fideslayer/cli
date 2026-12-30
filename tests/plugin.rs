@@ -136,7 +136,8 @@ fn an_unpublished_version_uses_the_latest_release() {
     for status in ["403", "429"] {
         std::fs::write(plugin.home.path().join("api"), status).unwrap();
         let out = check("");
-        assert!(out.contains("FL-PLUGIN-UNPUBLISHED"), "{status}: {out}");
+        assert!(out.contains("FL-PLUGIN-LOOKUP-CACHED"), "{status}: {out}");
+        assert!(!out.contains("FL-PLUGIN-UNPUBLISHED"), "{status}: {out}");
         assert!(!out.contains("is not published"), "{status}: {out}");
         assert!(out.contains(&format!("(HTTP {status})")), "{out}");
     }

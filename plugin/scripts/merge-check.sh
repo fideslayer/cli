@@ -75,10 +75,10 @@ fetch() {
           # A refused lookup says nothing new, so a cached fallback stays in use.
           fallback="$state/plugin/$version-unpublished/fideslayer"
           case $code in
-            404) state_of_release="the $version release is not published" cached= ;;
+            404) state_of_release="the $version release is not published" cached= note_id=FL-PLUGIN-UNPUBLISHED ;;
             403 | 429)
               state_of_release="the $version release state could not be checked (HTTP $code)"
-              cached="cached "
+              cached="cached " note_id=FL-PLUGIN-LOOKUP-CACHED
               [ -x "$fallback" ] || deny "$unchecked: GitHub refused the release lookup (HTTP $code): a rate limit or a blocked host. In a cloud session, allow api.github.com, or try again later (FL-PLUGIN-LOOKUP-REFUSED)"
               ;;
             000) deny "$unchecked: $(cat "$tmp/api.err"). In a cloud session, allow api.github.com (FL-PLUGIN-LOOKUP-NETWORK)" ;;
@@ -87,7 +87,7 @@ fetch() {
           # main names a new version before its release is published. Use the
           # last published binary, and do not keep it as this version. It is
           # reused only while the check above answers 404, 403 or 429.
-          note="FidesLayer: $state_of_release, so the check uses the ${cached}latest release binary (FL-PLUGIN-UNPUBLISHED) [run $run]"
+          note="FidesLayer: $state_of_release, so the check uses the ${cached}latest release binary ($note_id) [run $run]"
           printf '%s\n' "$note" >&2
           rm -rf "$tmp"
           bin=$fallback
