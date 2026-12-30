@@ -68,7 +68,7 @@ fetch() {
   else
     (cd "$tmp" && shasum -a 256 -c "$asset.sha256" >/dev/null 2>&1) || deny "the downloaded binary does not match its checksum (FL-PLUGIN-CHECKSUM)"
   fi
-  why=$({ chmod 755 "$tmp/$asset" && mv "$tmp/$asset" "$bin"; } 2>&1) || deny "cannot install the binary: $why (FL-PLUGIN-INSTALL)"
+  why=$({ chmod 755 "$tmp/$asset" && mv "$tmp/$asset" "$bin"; } 2>&1) || deny "cannot install the binary: $why. Check that ~/.fideslayer is writable and the disk has space, then try again (FL-PLUGIN-INSTALL)"
 }
 
 [ -x "$bin" ] || fetch
