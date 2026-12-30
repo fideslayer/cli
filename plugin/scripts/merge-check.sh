@@ -63,11 +63,18 @@ fetch() {
     why=$(curl -fsSL --max-time 60 -o "$tmp/$file" "$releases/$1/$file" 2>&1) ||
       case $why in
         *"error: 404"* | *"(22) 404"*)
-          [ "$1" != latest/download ] || deny "the fideslayer $version release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)"
+          [ "$1" != latest/download ] || deny "the fideslayer $version release is not published and the latest release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)"
+          # Fall back only if the API says the release is not published (404
+          # for a draft). The release web page answers 200 for a bare tag.
+          code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://api.github.com/repos/fideslayer/cli/releases/tags/$version" 2>&1)
+          [ "$code" != 200 ] || deny "the fideslayer $version release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)"
+          [ "$code" = 404 ] || deny "cannot check whether the fideslayer $version release is published: $code. In a cloud session, allow api.github.com (FL-PLUGIN-DOWNLOAD)"
           # main names a new version before its release is published. Use the
-          # last published binary, and do not keep it as this version.
+          # last published binary, and do not keep it as this version. It is
+          # reused only while the check above still answers 404.
           rm -rf "$tmp"
-          bin="$state/plugin/latest/fideslayer"
+          bin="$state/plugin/$version-unpublished/fideslayer"
+          [ ! -x "$bin" ] || return 0
           fetch latest/download
           return
           ;;

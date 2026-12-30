@@ -6,10 +6,12 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-/// Writes a binary that prints `checked`, then its checksum.
+/// Writes a binary that prints `checked`, then its checksum. The release
+/// lookup answers with the status in `$HOME/api`, or 404.
 const CURL: &str = r#"#!/bin/sh
 for url; do :; done
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+case $url in https://api.github.com/*) cat "$HOME/api" 2>/dev/null || printf 404; exit ;; esac
 case ${UNPUBLISHED:+$url} in */releases/download/*) echo 'curl: (22) error: 404' >&2; exit 22 ;; esac
 [ -z "${FAIL:-}" ] || { echo 'curl: (22) error: 404' >&2; exit 22; }
 case $out in
@@ -105,13 +107,27 @@ fn an_unpublished_version_uses_the_latest_release() {
     std::fs::write(plugin.home.path().join("unpublished"), "").unwrap();
     let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
     assert_eq!(plugin.stdout(input, false), "checked\n");
-    assert!(
-        plugin
-            .home
-            .path()
-            .join(".fideslayer/plugin/latest")
-            .exists()
-    );
+    // The next call reuses that binary, and never as the pinned version.
+    let plugins = plugin.home.path().join(".fideslayer/plugin");
+    let version = concat!("v", env!("CARGO_PKG_VERSION"));
+    assert!(!plugins.join(version).join("fideslayer").exists());
+    let cached = plugins.join(format!("{version}-unpublished/fideslayer"));
+    std::fs::write(cached, "#!/bin/sh\ncat >/dev/null; echo cached\n").unwrap();
+    assert_eq!(plugin.stdout(input, false), "cached\n");
+}
+
+#[test]
+fn only_an_unpublished_version_falls_back() {
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    // 200: published, with a missing asset. 403: the lookup is rate limited.
+    for (status, code) in [("200", "FL-PLUGIN-RELEASE"), ("403", "FL-PLUGIN-DOWNLOAD")] {
+        let plugin = Plugin::new();
+        std::fs::write(plugin.home.path().join("unpublished"), "").unwrap();
+        std::fs::write(plugin.home.path().join("api"), status).unwrap();
+        let out = plugin.stdout(input, false);
+        assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
+        assert!(out.contains(code), "{out}");
+    }
 }
 
 #[test]

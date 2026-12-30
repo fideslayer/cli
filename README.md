@@ -178,6 +178,8 @@ At session start, and again on a merge command if that failed, the plugin
 downloads this repository's release binary and checks it against the release
 checksum. The download needs `github.com` and
 `release-assets.githubusercontent.com`.
+Before a new version's release is published, the plugin also needs
+`api.github.com`.
 
 ## What the hook checks
 
