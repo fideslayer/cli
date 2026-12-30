@@ -1,10 +1,10 @@
-FL-PLUGIN-HOME: Cause: HOME is not set. Next step: none given in the script.
-FL-PLUGIN-MACHINE: Cause: there is no fideslayer binary for this machine. Next step: none given in the script.
-FL-PLUGIN-FOLDER: Cause: cannot create the folder for the binary, or a temporary folder. Next step: none given in the script.
-FL-PLUGIN-RELEASE: Cause: the fideslayer release of the pinned version is missing its binary. The script says this is not the user's setup. Next step: none given in the script.
-FL-PLUGIN-DOWNLOAD: Cause: cannot get the fideslayer binary. Next step: in a cloud session, allow github.com and release-assets.githubusercontent.com.
-FL-PLUGIN-CHECKSUM: Cause: the downloaded binary does not match its checksum. Next step: none given in the script.
-FL-PLUGIN-INSTALL: Cause: cannot install the binary. Next step: none given in the script.
-FL-PLUGIN-LINK: Cause: cannot link the fideslayer command in the state folder. Next step: none given in the script.
-FL-PLUGIN-CHECK: Cause: the merge check failed with a status other than 0, so the call is blocked. Next step: none given in the script.
-FL-PLUGIN-UNPUBLISHED: Cause: the pinned version is not published, so the check uses the latest release binary. Next step: none given in the script.
+FL-PLUGIN-HOME
+FL-PLUGIN-MACHINE
+FL-PLUGIN-FOLDER
+FL-PLUGIN-RELEASE
+FL-PLUGIN-DOWNLOAD
+FL-PLUGIN-CHECKSUM
+FL-PLUGIN-INSTALL
+FL-PLUGIN-LINK
+FL-PLUGIN-CHECK
+FL-PLUGIN-UNPUBLISHED

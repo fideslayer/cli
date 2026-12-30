@@ -115,7 +115,7 @@ fn an_unpublished_version_uses_the_latest_release() {
     let version = concat!("v", env!("CARGO_PKG_VERSION"));
     assert!(!plugins.join(version).join("fideslayer").exists());
     let cached = plugins.join(format!("{version}-unpublished/fideslayer"));
-    // The note joins every answer, and the rest of the answer is unchanged.
+    // The check's answer passes through unchanged.
     let check = |answer: &str| {
         let script = format!("#!/bin/sh\ncat >/dev/null; printf '%s' '{answer}'\n");
         std::fs::write(&cached, script).unwrap();
@@ -128,38 +128,22 @@ fn an_unpublished_version_uses_the_latest_release() {
         .and_then(|rest| rest.strip_suffix("\"}\n"))
         .unwrap();
     assert!(note.contains("FL-PLUGIN-UNPUBLISHED"), "{note}");
-    // The run code differs between calls.
-    let note = note.split(" [run ").next().unwrap();
-    let without_run = |out: String| {
-        let (head, rest) = out.split_once(" [run ").unwrap();
-        format!("{head}{}", rest.split_once(']').unwrap().1)
-    };
-    assert_eq!(
-        without_run(check("{}")),
-        format!("{{\"systemMessage\":\"{note}\"}}\n")
-    );
-    assert_eq!(
-        without_run(check(r#"{"a":{"b":1}}"#)),
-        format!("{{\"systemMessage\":\"{note}\",\"a\":{{\"b\":1}}}}\n")
-    );
-    assert_eq!(
-        without_run(check(r#"{"a":1,"systemMessage":"own","b":2}"#)),
-        format!("{{\"a\":1,\"systemMessage\":\"{note} own\",\"b\":2}}\n")
-    );
-    // A rate limited lookup reuses the fallback, with the note.
+    for answer in ["{}", r#"{"a":1,"systemMessage":"own"}"#] {
+        assert_eq!(check(answer), format!("{answer}\n"));
+    }
+    // A refused lookup reuses the fallback.
     for status in ["403", "429"] {
         std::fs::write(plugin.home.path().join("api"), status).unwrap();
-        let out = check(r#"{"a":1}"#);
+        let out = check("");
         assert!(out.contains("FL-PLUGIN-UNPUBLISHED"), "{status}: {out}");
-        assert!(out.ends_with(",\"a\":1}\n"), "{status}: {out}");
     }
 }
 
 #[test]
 fn only_an_unpublished_version_falls_back() {
     let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
-    // 200: published, with a missing asset. 403, 429: the lookup is rate limited
-    // and there is no cached fallback.
+    // 200: published, with a missing asset. 403, 429: the lookup is refused and
+    // there is no cached fallback.
     for (status, code) in [
         ("200", "FL-PLUGIN-RELEASE"),
         ("403", "FL-PLUGIN-DOWNLOAD"),
@@ -172,7 +156,7 @@ fn only_an_unpublished_version_falls_back() {
         assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
         assert!(out.contains(code), "{out}");
         assert_eq!(
-            out.contains("limited the release lookup"),
+            out.contains("refused the release lookup"),
             status != "200",
             "{out}"
         );

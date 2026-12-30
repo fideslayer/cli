@@ -72,11 +72,11 @@ fetch() {
           code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://api.github.com/repos/fideslayer/cli/releases/tags/$version" 2>"$tmp/api.err")
           [ "$code" != 200 ] || deny "the fideslayer $version release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)"
           unchecked="cannot check whether the fideslayer $version release is published"
-          # A rate limit says nothing new, so a cached fallback stays in use.
+          # A refused lookup says nothing new, so a cached fallback stays in use.
           fallback="$state/plugin/$version-unpublished/fideslayer"
           case $code in
             404) ;;
-            403 | 429) [ -x "$fallback" ] || deny "$unchecked: GitHub limited the release lookup (HTTP $code). Try again later (FL-PLUGIN-DOWNLOAD)" ;;
+            403 | 429) [ -x "$fallback" ] || deny "$unchecked: GitHub refused the release lookup (HTTP $code): a rate limit or a blocked host. In a cloud session, allow api.github.com, or try again later (FL-PLUGIN-DOWNLOAD)" ;;
             000) deny "$unchecked: $(cat "$tmp/api.err"). In a cloud session, allow api.github.com (FL-PLUGIN-DOWNLOAD)" ;;
             *) deny "$unchecked: GitHub answered HTTP $code. Try again later (FL-PLUGIN-DOWNLOAD)" ;;
           esac
@@ -113,8 +113,8 @@ if [ -L "$state/fideslayer" ] || [ ! -e "$state/fideslayer" ]; then
   why=$(ln -sfn "$bin" "$state/fideslayer" 2>&1) || deny "cannot link ~/.fideslayer/fideslayer: $why (FL-PLUGIN-LINK)"
 fi
 
-# Claude Code hides the stderr of a hook that passes, so a note also goes in
-# the hook answer.
+# Claude Code hides the stderr of a hook that passes, so a note is also a
+# systemMessage: at session start, or when the check gives no answer.
 if [ "$mode" = install ]; then
   [ -z "$note" ] || printf '{"systemMessage":"%s"}\n' "$note"
   exit 0
@@ -122,16 +122,8 @@ fi
 
 out=$(printf '%s' "$input" | "$bin" merge check)
 status=$?
-# The note joins the check's answer through `systemMessage`, a field of the
-# Claude Code hook protocol. The rest of the answer stays as the binary wrote it.
-if [ -n "$note" ]; then
-  case $out in
-    *'"systemMessage":"'*) out=$(printf '%s\n' "$out" | sed "s|\"systemMessage\":\"|&$note |") ;;
-    '{}') out="{\"systemMessage\":\"$note\"}" ;;
-    '{'*) out="{\"systemMessage\":\"$note\",${out#?}" ;;
-    '') [ "$status" -ne 0 ] || out="{\"systemMessage\":\"$note\"}" ;;
-  esac
-fi
+# The binary's answer passes through unchanged.
+[ -z "$note" ] || [ -n "$out" ] || [ "$status" -ne 0 ] || out="{\"systemMessage\":\"$note\"}"
 [ -z "$out" ] || printf '%s\n' "$out"
 # 2 blocks. Any other failure of the check must block too.
 [ "$status" -eq 0 ] || {
