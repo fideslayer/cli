@@ -81,5 +81,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
         run: |
+          trap 'echo "::error::Publish release $TAG failed: exit $? from \"$BASH_COMMAND\". The release can still be a draft with assets missing, and crates.io can already hold this version. Fix the cause, then use Re-run failed jobs (not Re-run all jobs). (run $GITHUB_RUN_ID)"' ERR
           gh release upload "$TAG" dist/* --clobber
           gh release edit "$TAG" --draft=false --latest
