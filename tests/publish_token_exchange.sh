@@ -37,7 +37,13 @@ cat >"$bin/curl" <<'EOF'
 case "$*" in
   *trusted_publishing*)
     case "$CASE" in
-      ok) printf '{"token":"stub-token"}\n200\n' ;;
+      # Like crates.io, refuse the request unless it names the workflow's User-Agent.
+      ok)
+        case "$*" in
+          *"-A fideslayer-cli-publish"*) printf '{"token":"stub-token"}\n200\n' ;;
+          *) printf '{"errors":[{"detail":"forbidden"}]}\n403\n' ;;
+        esac
+        ;;
       bad) printf '{"errors":[{"detail":"forbidden"}]}\n403\n' ;;
       down) exit 6 ;;
       not-json) printf '<html>not json</html>\n200\n' ;;
