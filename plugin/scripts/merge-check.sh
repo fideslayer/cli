@@ -49,7 +49,7 @@ fetch() {
     Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
     Darwin-arm64) target=aarch64-apple-darwin ;;
     Darwin-x86_64) target=x86_64-apple-darwin ;;
-    *) deny "there is no fideslayer binary for this machine (FL-PLUGIN-MACHINE)" ;;
+    *) deny "there is no fideslayer binary for this machine. Run the check on Linux x86_64 or macOS on arm64 or x86_64 (FL-PLUGIN-MACHINE)" ;;
   esac
   asset="fideslayer-$target"
   dir=${bin%/*}
