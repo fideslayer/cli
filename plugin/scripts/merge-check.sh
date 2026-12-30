@@ -52,7 +52,7 @@ if [ "$mode" != install ]; then
   esac
 fi
 
-[ -n "${HOME:-}" ] || deny "HOME is not set (FL-PLUGIN-HOME)"
+[ -n "${HOME:-}" ] || deny "HOME is not set. Set HOME, then try again (FL-PLUGIN-HOME)"
 state="$HOME/.fideslayer"
 bin="$state/plugin/$version/fideslayer"
 
@@ -61,26 +61,28 @@ fetch() {
     Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
     Darwin-arm64) target=aarch64-apple-darwin ;;
     Darwin-x86_64) target=x86_64-apple-darwin ;;
-    *) deny "there is no fideslayer binary for this machine (FL-PLUGIN-MACHINE)" ;;
+    *) deny "there is no fideslayer binary for this machine. Use Linux x86_64 or macOS (FL-PLUGIN-MACHINE)" ;;
   esac
   asset="fideslayer-$target"
   dir=${bin%/*}
-  why=$(umask 077 && mkdir -p "$dir" 2>&1) || deny "cannot create the folder for the binary: $why (FL-PLUGIN-FOLDER)"
-  tmp=$(mktemp -d "$dir/get.XXXXXX" 2>&1) || deny "cannot create a temporary folder: $tmp (FL-PLUGIN-FOLDER)"
+  why=$(umask 077 && mkdir -p "$dir" 2>&1) || deny "cannot create the folder for the binary: $why. Check that ~/.fideslayer is writable, then try again (FL-PLUGIN-FOLDER)"
+  tmp=$(mktemp -d "$dir/get.XXXXXX" 2>&1) || deny "cannot create a temporary folder: $tmp. Check that ~/.fideslayer is writable, then try again (FL-PLUGIN-FOLDER)"
   trap 'rm -rf "$tmp" || printf "FidesLayer: FL-PLUGIN-CLEANUP: %s could not be removed. Delete it by hand. [run %s]\n" "$tmp" "$run" >&2' EXIT
   for file in "$asset" "$asset.sha256"; do
     why=$(curl -fsSL --max-time 60 -o "$tmp/$file" "$releases/$version/$file" 2>&1) ||
       case $why in
-        *"error: 404"* | *"(22) 404"*) deny "the fideslayer $version release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)" ;;
+        *"error: 404"* | *"(22) 404"*) deny "the fideslayer $version release is missing its binary. This is our fault, not your setup: $why. Report it with the error code (FL-PLUGIN-RELEASE)" ;;
         *) deny "cannot get the fideslayer $version binary: $why. In a cloud session, allow github.com and release-assets.githubusercontent.com (FL-PLUGIN-DOWNLOAD)" ;;
       esac
   done
   if command -v sha256sum >/dev/null 2>&1; then
     why=$(cd "$tmp" && sha256sum -c "$asset.sha256" 2>&1) || { printf '%s\n' "$why" >&2; deny "the checksum did not match. Try again. If it fails again, report it with the error code (FL-PLUGIN-CHECKSUM)"; }
-  else
+  elif command -v shasum >/dev/null 2>&1; then
     why=$(cd "$tmp" && shasum -a 256 -c "$asset.sha256" 2>&1) || { printf '%s\n' "$why" >&2; deny "the checksum did not match. Try again. If it fails again, report it with the error code (FL-PLUGIN-CHECKSUM)"; }
+  else
+    deny "need sha256sum or shasum to check the download. Install one of them, then try again (FL-PLUGIN-SHA-TOOL)"
   fi
-  why=$({ chmod 755 "$tmp/$asset" && mv "$tmp/$asset" "$bin"; } 2>&1) || deny "cannot install the binary: $why (FL-PLUGIN-INSTALL)"
+  why=$({ chmod 755 "$tmp/$asset" && mv "$tmp/$asset" "$bin"; } 2>&1) || deny "cannot install the binary: $why. Check that ~/.fideslayer is writable, then try again (FL-PLUGIN-INSTALL)"
 }
 
 [ -x "$bin" ] || fetch

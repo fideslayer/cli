@@ -303,7 +303,7 @@ else
   skip "$name" "shasum not installed"
 fi
 
-# install.ps1 prints an id, not a run code. This test runs only when pwsh is
+# This test runs only when pwsh is
 # installed. Without pwsh, the PowerShell path is untested.
 name="pwsh: download failure names the step and the next step"
 if command -v pwsh >/dev/null 2>&1; then
@@ -316,7 +316,7 @@ try { Invoke-Expression (Get-Content -Raw $env:INSTALL_PS1) } catch { "$_"; exit
     >"$log" 2>&1 || status=$?
   if [ "$status" -ne 0 ] && grep -q 'no network' "$log" &&
     grep -q 'Nothing was installed. Check the connection to github.com' "$log" &&
-    grep -q 'FL-INSTALL-DOWNLOAD' "$log"; then
+    grep -q '(FL-INSTALL-DOWNLOAD) \[run ' "$log"; then
     pass "$name"
   else
     fail "$name" "status $status: $(cat "$log")"

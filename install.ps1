@@ -8,9 +8,12 @@
 $name = 'fideslayer-x86_64-pc-windows-msvc.exe'
 $base = 'https://github.com/fideslayer/cli/releases/latest/download'
 
+# shortcut: copies the run code rule of merge-check.sh, because this script runs alone from a raw URL.
+$run = (Get-Date).ToUniversalTime().ToString("yyyyMMdd'T'HHmmss'Z'") + "-$PID"
+
 function Stop-Install($id, $cause, $next) {
     # A typed error keeps the id. `throw` still stops `iex` and PowerShell 5.1.
-    $record = [System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new("install.ps1: $cause $next ($id)"), $id, 'OperationStopped', $null)
+    $record = [System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new("install.ps1: $cause $next ($id) [run $run]"), $id, 'OperationStopped', $null)
     throw $record
 }
 
@@ -60,5 +63,5 @@ if ($LASTEXITCODE -ne 0) {
 try {
     Remove-Item -Path $dir -Recurse -Force -ErrorAction Stop
 } catch {
-    Write-Warning "FL-INSTALL-CLEANUP: the installed program is in place, but $dir could not be removed ($($_.Exception.Message)). Delete it by hand."
+    Write-Warning "FL-INSTALL-CLEANUP: the installed program is in place, but $dir could not be removed ($($_.Exception.Message)). Delete it by hand. [run $run]"
 }

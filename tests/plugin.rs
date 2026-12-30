@@ -158,3 +158,37 @@ fn the_three_versions_match() {
     assert!(read("plugin/scripts/merge-check.sh").contains(&format!("\nversion=v{version}\n")));
     assert!(read("plugin/.claude-plugin/plugin.json").contains(&format!("\"{version}\"")));
 }
+
+#[test]
+fn a_missing_checksum_tool_is_not_a_mismatch() {
+    let plugin = Plugin::new();
+    let bin = plugin.home.path();
+    // A PATH with each tool the script needs, and no checksum tool.
+    let path = std::env::var_os("PATH").unwrap();
+    for tool in [
+        "sh", "cat", "date", "uname", "mkdir", "mktemp", "rm", "tr", "iconv",
+    ] {
+        if let Some(found) = std::env::split_paths(&path)
+            .map(|dir| dir.join(tool))
+            .find(|file| file.exists())
+        {
+            std::os::unix::fs::symlink(found, bin.join(tool)).unwrap();
+        }
+    }
+    std::fs::write(
+        bin.join("curl"),
+        "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=$2; shift; done\n: > \"$out\"\n",
+    )
+    .unwrap();
+    let out = Command::new("sh")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin/scripts/merge-check.sh"))
+        .arg("install")
+        .env_clear()
+        .env("HOME", bin)
+        .env("PATH", bin)
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert!(log.contains("FL-PLUGIN-SHA-TOOL"), "{log}");
+    assert!(!log.contains("FL-PLUGIN-CHECKSUM"), "{log}");
+}
