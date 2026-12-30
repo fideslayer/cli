@@ -115,23 +115,56 @@ fn an_unpublished_version_uses_the_latest_release() {
     let version = concat!("v", env!("CARGO_PKG_VERSION"));
     assert!(!plugins.join(version).join("fideslayer").exists());
     let cached = plugins.join(format!("{version}-unpublished/fideslayer"));
+    // The note joins every answer, and the rest of the answer is unchanged.
+    let check = |answer: &str| {
+        let script = format!("#!/bin/sh\ncat >/dev/null; printf '%s' '{answer}'\n");
+        std::fs::write(&cached, script).unwrap();
+        plugin.stdout(input, false)
+    };
     // A silent check: the note is the answer.
-    std::fs::write(&cached, "#!/bin/sh\ncat >/dev/null\n").unwrap();
-    let out = plugin.stdout(input, false);
-    assert!(
-        out.starts_with(r#"{"systemMessage":"FidesLayer: "#),
-        "{out}"
+    let silent = check("");
+    let note = silent
+        .strip_prefix(r#"{"systemMessage":""#)
+        .and_then(|rest| rest.strip_suffix("\"}\n"))
+        .unwrap();
+    assert!(note.contains("FL-PLUGIN-UNPUBLISHED"), "{note}");
+    // The run code differs between calls.
+    let note = note.split(" [run ").next().unwrap();
+    let without_run = |out: String| {
+        let (head, rest) = out.split_once(" [run ").unwrap();
+        format!("{head}{}", rest.split_once(']').unwrap().1)
+    };
+    assert_eq!(
+        without_run(check("{}")),
+        format!("{{\"systemMessage\":\"{note}\"}}\n")
     );
-    // An answer of the check passes through unchanged.
-    std::fs::write(&cached, "#!/bin/sh\ncat >/dev/null; echo answer\n").unwrap();
-    assert_eq!(plugin.stdout(input, false), "answer\n");
+    assert_eq!(
+        without_run(check(r#"{"a":{"b":1}}"#)),
+        format!("{{\"systemMessage\":\"{note}\",\"a\":{{\"b\":1}}}}\n")
+    );
+    assert_eq!(
+        without_run(check(r#"{"a":1,"systemMessage":"own","b":2}"#)),
+        format!("{{\"a\":1,\"systemMessage\":\"{note} own\",\"b\":2}}\n")
+    );
+    // A rate limited lookup reuses the fallback, with the note.
+    for status in ["403", "429"] {
+        std::fs::write(plugin.home.path().join("api"), status).unwrap();
+        let out = check(r#"{"a":1}"#);
+        assert!(out.contains("FL-PLUGIN-UNPUBLISHED"), "{status}: {out}");
+        assert!(out.ends_with(",\"a\":1}\n"), "{status}: {out}");
+    }
 }
 
 #[test]
 fn only_an_unpublished_version_falls_back() {
     let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
-    // 200: published, with a missing asset. 403: the lookup is rate limited.
-    for (status, code) in [("200", "FL-PLUGIN-RELEASE"), ("403", "FL-PLUGIN-DOWNLOAD")] {
+    // 200: published, with a missing asset. 403, 429: the lookup is rate limited
+    // and there is no cached fallback.
+    for (status, code) in [
+        ("200", "FL-PLUGIN-RELEASE"),
+        ("403", "FL-PLUGIN-DOWNLOAD"),
+        ("429", "FL-PLUGIN-DOWNLOAD"),
+    ] {
         let plugin = Plugin::new();
         std::fs::write(plugin.home.path().join("unpublished"), "").unwrap();
         std::fs::write(plugin.home.path().join("api"), status).unwrap();
@@ -140,7 +173,7 @@ fn only_an_unpublished_version_falls_back() {
         assert!(out.contains(code), "{out}");
         assert_eq!(
             out.contains("limited the release lookup"),
-            status == "403",
+            status != "200",
             "{out}"
         );
     }
@@ -151,6 +184,24 @@ fn session_start_links_the_binary() {
     let plugin = Plugin::new();
     assert!(plugin.run("", &["install"], false).status.success());
     assert!(plugin.home.path().join(".fideslayer/fideslayer").exists());
+}
+
+#[test]
+fn the_error_catalog_lists_the_codes_of_the_script() {
+    fn codes(text: &str) -> std::collections::BTreeSet<&str> {
+        text.split(|c: char| !(c.is_ascii_uppercase() || c == '-'))
+            .filter(|word| {
+                word.strip_prefix("FL-PLUGIN-")
+                    .is_some_and(|suffix| !suffix.is_empty())
+            })
+            .collect()
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
+    assert_eq!(
+        codes(&read("plugin/scripts/merge-check.sh")),
+        codes(&read("plugin/errors.txt"))
+    );
 }
 
 #[test]

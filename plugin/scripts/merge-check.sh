@@ -14,6 +14,8 @@ input=
 run=$(date -u +%Y%m%dT%H%M%SZ)-$$
 note=
 
+# plugin/errors.txt is the catalog of the FL-PLUGIN-* codes.
+
 # Block the merge: a check that cannot run must not pass. At session start
 # there is nothing to block, so only say it. Quotes, backslashes and line
 # breaks are removed, so the text needs no JSON escaping.
@@ -70,19 +72,21 @@ fetch() {
           code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://api.github.com/repos/fideslayer/cli/releases/tags/$version" 2>"$tmp/api.err")
           [ "$code" != 200 ] || deny "the fideslayer $version release is missing its binary. This is our fault, not your setup: $why (FL-PLUGIN-RELEASE)"
           unchecked="cannot check whether the fideslayer $version release is published"
+          # A rate limit says nothing new, so a cached fallback stays in use.
+          fallback="$state/plugin/$version-unpublished/fideslayer"
           case $code in
             404) ;;
-            403 | 429) deny "$unchecked: GitHub limited the release lookup (HTTP $code). Try again later (FL-PLUGIN-DOWNLOAD)" ;;
+            403 | 429) [ -x "$fallback" ] || deny "$unchecked: GitHub limited the release lookup (HTTP $code). Try again later (FL-PLUGIN-DOWNLOAD)" ;;
             000) deny "$unchecked: $(cat "$tmp/api.err"). In a cloud session, allow api.github.com (FL-PLUGIN-DOWNLOAD)" ;;
             *) deny "$unchecked: GitHub answered HTTP $code. Try again later (FL-PLUGIN-DOWNLOAD)" ;;
           esac
           # main names a new version before its release is published. Use the
           # last published binary, and do not keep it as this version. It is
-          # reused only while the check above still answers 404.
+          # reused only while the check above answers 404, 403 or 429.
           note="FidesLayer: the $version release is not published, so the check uses the latest release binary (FL-PLUGIN-UNPUBLISHED) [run $run]"
           printf '%s\n' "$note" >&2
           rm -rf "$tmp"
-          bin="$state/plugin/$version-unpublished/fideslayer"
+          bin=$fallback
           [ ! -x "$bin" ] || return 0
           fetch latest/download
           return
@@ -118,9 +122,16 @@ fi
 
 out=$(printf '%s' "$input" | "$bin" merge check)
 status=$?
-# The check's own answer is never edited: its shape belongs to the binary. The
-# note is the answer only when the check gives none; stderr has it in any case.
-[ -n "$out" ] || [ -z "$note" ] || [ "$status" -ne 0 ] || out="{\"systemMessage\":\"$note\"}"
+# The note joins the check's answer through `systemMessage`, a field of the
+# Claude Code hook protocol. The rest of the answer stays as the binary wrote it.
+if [ -n "$note" ]; then
+  case $out in
+    *'"systemMessage":"'*) out=$(printf '%s\n' "$out" | sed "s|\"systemMessage\":\"|&$note |") ;;
+    '{}') out="{\"systemMessage\":\"$note\"}" ;;
+    '{'*) out="{\"systemMessage\":\"$note\",${out#?}" ;;
+    '') [ "$status" -ne 0 ] || out="{\"systemMessage\":\"$note\"}" ;;
+  esac
+fi
 [ -z "$out" ] || printf '%s\n' "$out"
 # 2 blocks. Any other failure of the check must block too.
 [ "$status" -eq 0 ] || {
