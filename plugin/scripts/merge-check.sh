@@ -40,7 +40,7 @@ if [ "$mode" != install ]; then
   esac
 fi
 
-[ -n "${HOME:-}" ] || deny "HOME is not set (FL-PLUGIN-HOME)"
+[ -n "${HOME:-}" ] || deny "HOME is not set. Set HOME to your user folder, then run the check again (FL-PLUGIN-HOME)"
 state="$HOME/.fideslayer"
 bin="$state/plugin/$version/fideslayer"
 
