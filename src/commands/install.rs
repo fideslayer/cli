@@ -34,7 +34,7 @@ pub fn install(config: &Config, exe: &Path) -> Result<PathBuf, Error> {
             .state_dir
             .join(format!("fideslayer.{}.tmp", std::process::id()));
         fs::copy(exe, &tmp).map_err(Error::file("write", &tmp))?;
-        replace_binary(&tmp, &dst).map_err(Error::file("replace", &dst))?;
+        replace_binary(&tmp, &dst)?;
     }
     #[cfg(unix)]
     fs::set_permissions(&dst, fs::Permissions::from_mode(0o755))
@@ -55,29 +55,45 @@ pub fn install(config: &Config, exe: &Path) -> Result<PathBuf, Error> {
 
 /// Put `tmp` at `dst`. Unix renames over the target. Windows cannot overwrite or
 /// delete a running `.exe`, but it can rename one, so the old file moves aside first.
-fn replace_binary(tmp: &Path, dst: &Path) -> io::Result<()> {
+fn replace_binary(tmp: &Path, dst: &Path) -> Result<(), Error> {
     if !cfg!(windows) {
         // Rename over the target: an overwrite in place keeps the old signature on macOS.
-        fs::rename(tmp, dst)?;
+        fs::rename(tmp, dst).map_err(Error::file("replace", dst))?;
         return Ok(());
     }
     let mut old = dst.as_os_str().to_owned();
     old.push(".old");
     let old = PathBuf::from(old);
-    let _ = fs::remove_file(&old);
+    remove_old(&old);
     let moved = dst.exists();
     if moved {
-        fs::rename(dst, &old)?;
+        fs::rename(dst, &old).map_err(Error::file("replace", dst))?;
     }
-    if let Err(err) = fs::rename(tmp, dst) {
-        if moved && fs::rename(&old, dst).is_err() {
-            let old = old.display();
-            return Err(io::Error::other(format!("{err}; the old program is {old}")));
+    if let Err(source) = fs::rename(tmp, dst) {
+        if moved && let Err(restore) = fs::rename(&old, dst) {
+            return Err(Error::OldProgram {
+                old,
+                dst: dst.to_owned(),
+                restore,
+                source,
+            });
         }
-        return Err(err);
+        return Err(Error::file("replace", dst)(source));
     }
-    let _ = fs::remove_file(&old);
+    remove_old(&old);
     Ok(())
+}
+
+/// Windows keeps a running program locked, so a failed removal only warns.
+fn remove_old(old: &Path) {
+    if let Err(err) = fs::remove_file(old)
+        && err.kind() != io::ErrorKind::NotFound
+    {
+        eprintln!(
+            "fideslayer: cannot remove the old program {} ({err}); delete it by hand",
+            old.display()
+        );
+    }
 }
 
 /// The binary path as the hook command writes it. Windows uses forward slashes.
@@ -164,4 +180,25 @@ fn without_ours(entries: Vec<Value>) -> Vec<Value> {
         }
     }
     kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_old_program_error_names_both_paths() {
+        let err = Error::OldProgram {
+            old: "fideslayer.exe.old".into(),
+            dst: "fideslayer.exe".into(),
+            restore: io::Error::other("busy"),
+            source: io::Error::other("busy"),
+        };
+        let text = crate::http::report(err);
+        assert!(
+            text.contains("fideslayer.exe.old") && text.contains("rename"),
+            "{text}"
+        );
+        assert!(text.contains("(trace code: "), "{text}");
+    }
 }
