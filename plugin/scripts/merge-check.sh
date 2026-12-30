@@ -79,10 +79,10 @@ fetch() {
             403 | 429)
               state_of_release="the $version release state could not be checked (HTTP $code)"
               cached="cached "
-              [ -x "$fallback" ] || deny "$unchecked: GitHub refused the release lookup (HTTP $code): a rate limit or a blocked host. In a cloud session, allow api.github.com, or try again later (FL-PLUGIN-DOWNLOAD)"
+              [ -x "$fallback" ] || deny "$unchecked: GitHub refused the release lookup (HTTP $code): a rate limit or a blocked host. In a cloud session, allow api.github.com, or try again later (FL-PLUGIN-LOOKUP-REFUSED)"
               ;;
-            000) deny "$unchecked: $(cat "$tmp/api.err"). In a cloud session, allow api.github.com (FL-PLUGIN-DOWNLOAD)" ;;
-            *) deny "$unchecked: GitHub answered HTTP $code. Try again later (FL-PLUGIN-DOWNLOAD)" ;;
+            000) deny "$unchecked: $(cat "$tmp/api.err"). In a cloud session, allow api.github.com (FL-PLUGIN-LOOKUP-NETWORK)" ;;
+            *) deny "$unchecked: GitHub answered HTTP $code. Try again later (FL-PLUGIN-LOOKUP-STATUS)" ;;
           esac
           # main names a new version before its release is published. Use the
           # last published binary, and do not keep it as this version. It is
@@ -97,8 +97,9 @@ fetch() {
           ;;
         *)
           what="the fideslayer $version binary"
-          [ "$1" != latest/download ] || what="the latest release binary"
-          deny "cannot get $what: $why. In a cloud session, allow github.com and release-assets.githubusercontent.com (FL-PLUGIN-DOWNLOAD)" ;;
+          id=FL-PLUGIN-DOWNLOAD
+          [ "$1" != latest/download ] || { what="the latest release binary"; id=FL-PLUGIN-LATEST-DOWNLOAD; }
+          deny "cannot get $what: $why. In a cloud session, allow github.com and release-assets.githubusercontent.com ($id)" ;;
       esac
   done
   if command -v sha256sum >/dev/null 2>&1; then

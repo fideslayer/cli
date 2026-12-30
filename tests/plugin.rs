@@ -149,8 +149,8 @@ fn only_an_unpublished_version_falls_back() {
     // there is no cached fallback.
     for (status, code) in [
         ("200", "FL-PLUGIN-RELEASE"),
-        ("403", "FL-PLUGIN-DOWNLOAD"),
-        ("429", "FL-PLUGIN-DOWNLOAD"),
+        ("403", "FL-PLUGIN-LOOKUP-REFUSED"),
+        ("429", "FL-PLUGIN-LOOKUP-REFUSED"),
     ] {
         let plugin = Plugin::new();
         std::fs::write(plugin.home.path().join("unpublished"), "").unwrap();
