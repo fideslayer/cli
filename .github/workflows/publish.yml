@@ -54,7 +54,10 @@ jobs:
             token="$FIRST_PUBLISH_TOKEN"
           else
             # Trusted publishing: exchange a GitHub OIDC token for a short-lived crates.io token.
-            oidc=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=crates.io" | jq -r '.value')
+            oidc=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=crates.io" | jq -r '.value') || {
+              echo "The workflow could not get a GitHub OIDC token. Run the job again. Run id: $GITHUB_RUN_ID." >&2
+              exit 1
+            }
             if [ -z "$oidc" ] || [ "$oidc" = "null" ]; then
               echo "GitHub gave no OIDC token, so crates.io cannot trust this workflow. Run the job again. Run id: $GITHUB_RUN_ID." >&2
               exit 1
@@ -73,7 +76,10 @@ jobs:
               echo "crates.io refused the token exchange with HTTP $status: $body. Fix the cause that it names, then run the job again. Run id: $GITHUB_RUN_ID." >&2
               exit 1
             fi
-            token=$(jq -r '.token' <<<"$body")
+            token=$(jq -r '.token' <<<"$body") || {
+              echo "crates.io sent a reply that is not JSON. Run the job again. Run id: $GITHUB_RUN_ID." >&2
+              exit 1
+            }
           fi
           if [ -z "$token" ] || [ "$token" = "null" ]; then
             echo "crates.io gave no publish token. Check the trusted publisher of the crate on crates.io. Run id: $GITHUB_RUN_ID." >&2
