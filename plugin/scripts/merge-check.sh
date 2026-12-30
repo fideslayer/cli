@@ -118,14 +118,9 @@ fi
 
 out=$(printf '%s' "$input" | "$bin" merge check)
 status=$?
-if [ -n "$note" ] && [ "$status" -eq 0 ]; then
-  case $out in
-    '') out="{\"systemMessage\":\"$note\"}" ;;
-    # The check's own warning: a second key with this name would hide the note.
-    '{"systemMessage":"'*) out="{\"systemMessage\":\"$note ${out#*:\"}" ;;
-    '{'*) out="{\"systemMessage\":\"$note\",${out#?}" ;;
-  esac
-fi
+# The check's own answer is never edited: its shape belongs to the binary. The
+# note is the answer only when the check gives none; stderr has it in any case.
+[ -n "$out" ] || [ -z "$note" ] || [ "$status" -ne 0 ] || out="{\"systemMessage\":\"$note\"}"
 [ -z "$out" ] || printf '%s\n' "$out"
 # 2 blocks. Any other failure of the check must block too.
 [ "$status" -eq 0 ] || {

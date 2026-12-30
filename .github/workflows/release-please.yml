@@ -62,4 +62,9 @@ jobs:
           BUILD: ${{ needs.build.result }}
           PUBLISH: ${{ needs.publish.result }}
         run: |
-          echo "::error::Release run $GITHUB_RUN_ID failed (release-please: $RELEASE_PLEASE, build: $BUILD, publish: $PUBLISH, tag: ${TAG:-none}). A tag can be left with a draft release, and crates.io may not have the version. For a transient cause, use Re-run failed jobs. A re-run uses the same tag and workflow, so a code or workflow fix needs a new version. If a draft release exists and build was skipped, delete the draft and its tag, set the label 'autorelease: pending' on the merged release pull request, then use Re-run all jobs."
+          failed="Release run $GITHUB_RUN_ID failed (release-please: $RELEASE_PLEASE, build: $BUILD, publish: $PUBLISH, tag: ${TAG:-none})."
+          if [ -z "$TAG" ]; then
+            echo "::error::$failed release-please reported no release. Read its log, fix the cause, then use Re-run failed jobs."
+          else
+            echo "::error::$failed For a transient cause, use Re-run failed jobs. If a draft release exists and build was skipped, delete the draft and its tag, set the label 'autorelease: pending' on the merged release pull request, then use Re-run all jobs."
+          fi
