@@ -233,8 +233,8 @@ never touch your real home folder.
 
 ### Add a changeset
 
-Add one to each pull request. The `changeset-check` job fails when a needed one is
-missing.
+Add one to each pull request that changes a file outside `.changeset/` and
+`.github/`. The `changeset-check` job fails when a needed one is missing.
 
 ```sh
 npm install --no-package-lock

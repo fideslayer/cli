@@ -35,7 +35,7 @@ case $version in
 esac
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/sync-version.XXXXXX") || fail "cannot make a temporary folder. Free disk space or set TMPDIR, $again"
-trap 'rm -rf -- "$tmp"' EXIT
+trap 'rm -rf -- "$tmp" || printf "sync-version: the temporary folder %s could not be removed. The result of the sync does not change. Delete the folder by hand. [run %s]\n" "$tmp" "$run" >&2' EXIT
 
 # Writes the new content of one file to $tmp. The awk program exits 3 unless it changed one line.
 prepare() {

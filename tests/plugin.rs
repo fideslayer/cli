@@ -277,6 +277,29 @@ fn sync_script_tells_the_next_step_when_the_bump_fails() {
     assert_eq!(TARGETS.map(|file| read_in(dir, file)), before);
 }
 
+#[test]
+fn sync_script_succeeds_when_the_cleanup_fails() {
+    let dir = sync_copy(env!("CARGO_PKG_VERSION"));
+    let dir = dir.path();
+    let fake = dir.join("rm");
+    std::fs::write(&fake, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+    let out = Command::new("sh")
+        .arg("scripts/sync-version.sh")
+        .current_dir(dir)
+        // The folder that stays goes away with the test folder.
+        .env("TMPDIR", dir)
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("Delete the folder by hand"), "{stderr}");
+    assert!(stderr.contains("[run "), "{stderr}");
+    assert!(read_in(dir, "Cargo.toml").contains("version = \"9.8.7\""));
+}
+
 /// Runs the bump with a fake `changeset` command and returns its error text.
 fn failed_bump(dir: &Path, changeset: &str) -> String {
     let fake = dir.join("changeset");
