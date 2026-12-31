@@ -40,9 +40,13 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Check that the tag matches the crate version
         run: |
-          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version') || version=
+          if [ -z "$version" ]; then
+            echo "The workflow could not read the crate version. The tag is not the cause. Read the error above, then run the job again. Run id: $GITHUB_RUN_ID." >&2
+            exit 1
+          fi
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match crate version $version. Set the version in Cargo.toml, then push a new tag. Run id: $GITHUB_RUN_ID." >&2
+            echo "Tag $GITHUB_REF_NAME does not match crate version $version. If the crate version is right, push the tag v$version. If it is wrong, make a release pull request as README.md 'Make a release' tells, merge it, then push its tag. Run id: $GITHUB_RUN_ID." >&2
             exit 1
           fi
       - name: Publish to crates.io
