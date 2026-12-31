@@ -227,3 +227,24 @@ fn sync_script_tells_the_next_step_when_the_bump_fails() {
     assert!(stderr.contains("[run "), "{stderr}");
     assert_eq!(TARGETS.map(|file| read_in(dir, file)), before);
 }
+
+#[test]
+fn sync_script_fails_when_no_changeset_asks_for_a_bump() {
+    let dir = sync_copy(env!("CARGO_PKG_VERSION"));
+    let dir = dir.path();
+    // Like the real command with only empty changesets: exit 0 and no new version.
+    let fake = dir.join("changeset");
+    std::fs::write(&fake, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+    let out = Command::new("sh")
+        .args(["scripts/sync-version.sh", "--bump"])
+        .current_dir(dir)
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("no changeset asks for a bump"), "{stderr}");
+    assert!(stderr.contains("[run "), "{stderr}");
+}
