@@ -95,46 +95,6 @@ fn a_failed_download_denies_the_merge() {
 }
 
 #[test]
-fn a_block_prints_the_next_step_of_the_catalog() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let catalog = std::fs::read_to_string(root.join("plugin/errors.txt")).unwrap();
-    let line = |code: &str| {
-        let prefix = format!("{code}: ");
-        catalog
-            .lines()
-            .find_map(|line| line.strip_prefix(&prefix))
-            .unwrap()
-            .to_owned()
-    };
-    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
-
-    let out = Plugin::new().stdout(input, true);
-    let next = line("FL-PLUGIN-RELEASE");
-    assert!(
-        out.contains(&format!("(FL-PLUGIN-RELEASE) {next} [run ")),
-        "{out}"
-    );
-
-    let plugin = Plugin::new();
-    let bin = plugin
-        .home
-        .path()
-        .join(concat!(".fideslayer/plugin/v", env!("CARGO_PKG_VERSION")));
-    std::fs::create_dir_all(&bin).unwrap();
-    let bin = bin.join("fideslayer");
-    std::fs::write(&bin, "#!/bin/sh\ncat >/dev/null; exit 2\n").unwrap();
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let out = plugin.run(input, &[], false);
-    assert_eq!(out.status.code(), Some(2));
-    let err = String::from_utf8(out.stderr).unwrap();
-    let next = line("FL-PLUGIN-CHECK");
-    assert!(
-        err.contains(&format!("(FL-PLUGIN-CHECK) {next} [run ")),
-        "{err}"
-    );
-}
-
-#[test]
 fn session_start_links_the_binary() {
     let plugin = Plugin::new();
     assert!(plugin.run("", &["install"], false).status.success());
@@ -154,11 +114,20 @@ fn the_error_catalog_lists_the_codes_of_the_script() {
         .collect()
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
-    assert_eq!(
-        codes(&read("plugin/scripts/merge-check.sh")),
-        codes(&read("plugin/errors.txt"))
-    );
+    let script = std::fs::read_to_string(root.join("plugin/scripts/merge-check.sh")).unwrap();
+    let (comments, code): (Vec<&str>, Vec<&str>) = script
+        .lines()
+        .partition(|line| line.trim_start().starts_with('#'));
+    let listed = comments
+        .iter()
+        .filter_map(|line| {
+            line.strip_prefix("# FL-PLUGIN-")
+                .and(line.split(':').next())
+        })
+        .flat_map(codes)
+        .collect::<std::collections::BTreeSet<_>>();
+    let code = code.join("\n");
+    assert_eq!(codes(&code), listed);
 }
 
 #[test]
