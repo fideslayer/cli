@@ -6,4 +6,4 @@ FL-PLUGIN-DOWNLOAD: Cause: cannot get the fideslayer binary. Next step: in a clo
 FL-PLUGIN-CHECKSUM: Cause: the downloaded binary does not match its checksum. Next step: start a new session to download again. If it fails again, report it to FidesLayer.
 FL-PLUGIN-INSTALL: Cause: cannot install the binary. Next step: check that ~/.fideslayer/plugin is writable and has free space, then retry.
 FL-PLUGIN-LINK: Cause: cannot link the fideslayer command in the state folder. Next step: check that ~/.fideslayer is writable, then retry.
-FL-PLUGIN-CHECK: Cause: the merge check failed with a status other than 0, so the call is blocked. Next step: none given in the script.
+FL-PLUGIN-CHECK: Cause: the merge check failed with a status other than 0, so the call is blocked. Next step: report the [run %s] trace code printed by the script to FidesLayer.
