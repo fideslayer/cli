@@ -1,5 +1,6 @@
 //! The errors a user of the CLI can meet. Each one says what to do next.
 
+use std::fmt::Display;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -102,6 +103,26 @@ pub enum Error {
     /// The API answered with an error status and no reason in its answer.
     #[error("{0}: FidesLayer gave no reason; try again in a minute")]
     ApiNoReason(ureq::http::StatusCode),
+    #[error("cannot open the browser ({0}); open the address above")]
+    BrowserOpen(io::Error),
+    #[error("cannot show the sign-in address ({0})")]
+    ShowAddress(io::Error),
+    #[error("cannot show the result in the browser ({0})")]
+    ShowResult(io::Error),
+    #[error("cannot read a call from the browser ({0}); still waiting for the sign-in")]
+    ReadCall(io::Error),
+    #[error("cannot answer a call from the browser ({0})")]
+    AnswerCall(io::Error),
+    #[error("cannot remove the old program {} ({err}); delete it by hand", path.display())]
+    OldRemove { path: PathBuf, err: io::Error },
+    /// The page text of a failed sign-in. It is not a line of the terminal.
+    #[error("FidesLayer sign-in failed: {0}\n")]
+    SignInPage(String),
+}
+
+/// The line a user reads on a failure: the program name, then the message.
+pub fn line(message: impl Display) -> String {
+    format!("fideslayer: {message}")
 }
 
 impl Error {
@@ -129,5 +150,49 @@ impl From<ureq::Error> for Error {
             | E::Rustls(_) => Self::Unreachable(err),
             _ => Self::CallFailed(err),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn io() -> io::Error {
+        io::Error::other("busy")
+    }
+
+    #[test]
+    fn the_new_messages_keep_their_text() {
+        assert_eq!(
+            line(Error::BrowserOpen(io())),
+            "fideslayer: cannot open the browser (busy); open the address above"
+        );
+        assert_eq!(
+            line(Error::ShowAddress(io())),
+            "fideslayer: cannot show the sign-in address (busy)"
+        );
+        assert_eq!(
+            line(Error::ShowResult(io())),
+            "fideslayer: cannot show the result in the browser (busy)"
+        );
+        assert_eq!(
+            line(Error::ReadCall(io())),
+            "fideslayer: cannot read a call from the browser (busy); still waiting for the sign-in"
+        );
+        assert_eq!(
+            line(Error::AnswerCall(io())),
+            "fideslayer: cannot answer a call from the browser (busy)"
+        );
+        assert_eq!(
+            line(Error::OldRemove {
+                path: "fideslayer.exe.old".into(),
+                err: io(),
+            }),
+            "fideslayer: cannot remove the old program fideslayer.exe.old (busy); delete it by hand"
+        );
+        assert_eq!(
+            Error::SignInPage("x".to_owned()).to_string(),
+            "FidesLayer sign-in failed: x\n"
+        );
     }
 }

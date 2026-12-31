@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use crate::account::login;
 use crate::commands::install;
 use crate::config::Config;
-use crate::error::Error;
+use crate::error::{Error, line};
 
 pub fn install(config: &Config) -> Result<(), Error> {
     let exe = std::env::current_exe().map_err(Error::NoProgramPath)?;
@@ -20,10 +20,10 @@ pub fn sign_in(config: &Config) -> Result<(), Error> {
         println!("Sign in at this address if the browser does not open:\n{url}");
         // Sign-in goes on: the address is on the screen.
         if let Err(err) = webbrowser::open(url) {
-            eprintln!("fideslayer: cannot open the browser ({err}); open the address above");
+            eprintln!("{}", line(Error::BrowserOpen(err)));
         }
         if let Err(err) = io::stdout().flush() {
-            eprintln!("fideslayer: cannot show the sign-in address ({err})");
+            eprintln!("{}", line(Error::ShowAddress(err)));
         }
     })?;
     println!(
