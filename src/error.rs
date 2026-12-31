@@ -113,7 +113,9 @@ pub enum Warning {
     #[error("cannot open the browser ({0}); open the address above")]
     BrowserOpen(io::Error),
     /// The sign-in address may not be on the screen.
-    #[error("cannot show the sign-in address ({0}); try again")]
+    #[error(
+        "cannot show the sign-in address ({0}); finish the sign-in in the browser; if no page opened, press Ctrl+C and run this command again"
+    )]
     ShowAddress(io::Error),
     /// The browser page after the sign-in was not sent.
     #[error("cannot show the result in the browser ({0}); the result is in the terminal")]
@@ -180,7 +182,7 @@ mod tests {
         );
         assert_eq!(
             line(Warning::ShowAddress(io())),
-            "fideslayer: cannot show the sign-in address (busy); try again"
+            "fideslayer: cannot show the sign-in address (busy); finish the sign-in in the browser; if no page opened, press Ctrl+C and run this command again"
         );
         assert_eq!(
             line(Warning::ShowResult(io())),
