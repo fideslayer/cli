@@ -1,9 +1,0 @@
-FL-PLUGIN-HOME: Next step: set the HOME variable to your home folder, then start a new session.
-FL-PLUGIN-MACHINE: Next step: use Linux x86_64, or macOS on Apple silicon or Intel.
-FL-PLUGIN-FOLDER: Next step: check that ~/.fideslayer is writable and has free space, then retry.
-FL-PLUGIN-RELEASE: Next step: report this to FidesLayer.
-FL-PLUGIN-DOWNLOAD: Next step: fix the network access of this session, then retry.
-FL-PLUGIN-CHECKSUM: Next step: start a new session to download again. If it fails again, report it to FidesLayer.
-FL-PLUGIN-INSTALL: Next step: check that ~/.fideslayer/plugin is writable and has free space, then retry.
-FL-PLUGIN-LINK: Next step: check that ~/.fideslayer is writable, then retry.
-FL-PLUGIN-CHECK: Next step: status 2 is an intended block, by the rule that a call which may merge is blocked when the check cannot read it or cannot answer it (README, What the hook checks). Read the merge-hook message, fix the call it names, then retry. For any other status, report the run code to FidesLayer.
