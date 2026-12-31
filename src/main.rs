@@ -6,7 +6,7 @@ use clap::Command;
 use fideslayer::api;
 use fideslayer::commands::{hook, merge};
 use fideslayer::config::Config;
-use fideslayer::error::Error;
+use fideslayer::error::{Error, line};
 use fideslayer::http;
 use serde_json::json;
 
@@ -42,7 +42,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("fideslayer: {}", http::report(err));
+            eprintln!("{}", line(http::report(err)));
             ExitCode::from(1)
         }
     }
@@ -64,7 +64,7 @@ fn merge_check() -> ExitCode {
         Ok(config) => merge::check(&config),
         // The hook must never fail open: a broken setup blocks the merge.
         Err(err) => {
-            let reason = format!("fideslayer: {}", http::report(err));
+            let reason = line(http::report(err));
             let decision = json!({ "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",

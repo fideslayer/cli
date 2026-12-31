@@ -1,9 +1,11 @@
 //! The errors a user of the CLI can meet. Each one says what to do next.
 
+use std::fmt::Display;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::config::{SIGN_IN_HINT, TOKEN_VAR, sign_in_hint};
+use crate::http;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -85,6 +87,11 @@ pub enum Error {
     CallFailed(#[source] ureq::Error),
     #[error("cannot read FidesLayer's answer (HTTP {status}); try again")]
     ReadAnswer { status: u16, source: ureq::Error },
+    #[error("FidesLayer's answer (HTTP {status}) is not valid JSON; try again in a minute")]
+    AnswerNotJson {
+        status: u16,
+        source: serde_json::Error,
+    },
     #[error("cannot copy FidesLayer's answer to the output; it is not complete")]
     CopyAnswer(#[source] io::Error),
     #[error("an id cannot be empty, `.` or `..`; give the full id")]
@@ -102,6 +109,56 @@ pub enum Error {
     /// The API answered with an error status and no reason in its answer.
     #[error("{0}: FidesLayer gave no reason; try again in a minute")]
     ApiNoReason(ureq::http::StatusCode),
+}
+
+/// A problem the user is told about while the command goes on. Not an [`Error`]:
+/// no function returns it.
+#[derive(Debug, thiserror::Error)]
+pub enum Warning {
+    /// The browser did not start for the sign-in address.
+    #[error("cannot open the browser ({0}); open the address above")]
+    BrowserOpen(io::Error),
+    /// The sign-in address may not be on the screen.
+    #[error(
+        "cannot show the sign-in address ({0}); finish the sign-in in the browser; if no page opened, press Ctrl+C and run this command again"
+    )]
+    ShowAddress(io::Error),
+    /// The browser page after the sign-in was not sent.
+    #[error("cannot show the result in the browser ({0}); the result is in the terminal")]
+    ShowResult(io::Error),
+    /// A call on the callback port could not be read.
+    #[error("cannot read a call from the browser ({0}); still waiting for the sign-in")]
+    ReadCall(io::Error),
+    /// A call that is not the sign-in got no answer.
+    #[error(
+        "cannot answer a call from the browser ({0}); still waiting; finish the sign-in in the browser"
+    )]
+    AnswerCall(io::Error),
+    /// The program that an install replaced is still on the disk.
+    #[error("cannot remove the old program {} ({err}); delete it by hand", path.display())]
+    OldRemove { path: PathBuf, err: io::Error },
+}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// What `http::report` accepts: this crate's own `Error` and `Warning` only.
+pub trait UserFailure: Into<anyhow::Error> + sealed::Sealed {}
+
+impl sealed::Sealed for Error {}
+impl UserFailure for Error {}
+impl sealed::Sealed for Warning {}
+impl UserFailure for Warning {}
+
+/// The line a user reads on a failure: the program name, then the message.
+pub fn line(message: impl Display) -> String {
+    format!("fideslayer: {message}")
+}
+
+/// Print a warning to stderr. The command goes on after it.
+pub fn warn(warning: Warning) {
+    eprintln!("{}", line(http::report(warning)));
 }
 
 impl Error {
@@ -129,5 +186,45 @@ impl From<ureq::Error> for Error {
             | E::Rustls(_) => Self::Unreachable(err),
             _ => Self::CallFailed(err),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn io() -> io::Error {
+        io::Error::other("busy")
+    }
+
+    #[test]
+    fn the_new_messages_keep_their_text() {
+        assert_eq!(
+            line(Warning::BrowserOpen(io())),
+            "fideslayer: cannot open the browser (busy); open the address above"
+        );
+        assert_eq!(
+            line(Warning::ShowAddress(io())),
+            "fideslayer: cannot show the sign-in address (busy); finish the sign-in in the browser; if no page opened, press Ctrl+C and run this command again"
+        );
+        assert_eq!(
+            line(Warning::ShowResult(io())),
+            "fideslayer: cannot show the result in the browser (busy); the result is in the terminal"
+        );
+        assert_eq!(
+            line(Warning::ReadCall(io())),
+            "fideslayer: cannot read a call from the browser (busy); still waiting for the sign-in"
+        );
+        assert_eq!(
+            line(Warning::AnswerCall(io())),
+            "fideslayer: cannot answer a call from the browser (busy); still waiting; finish the sign-in in the browser"
+        );
+        assert_eq!(
+            line(Warning::OldRemove {
+                path: "fideslayer.exe.old".into(),
+                err: io(),
+            }),
+            "fideslayer: cannot remove the old program fideslayer.exe.old (busy); delete it by hand"
+        );
     }
 }

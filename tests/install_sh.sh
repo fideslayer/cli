@@ -73,7 +73,7 @@ publish() {
 
 # make_bin <dir>: links only the tools install.sh uses, plus a uname stand-in.
 make_bin() {
-  for tool in chmod cp curl mkdir mktemp rm sha256sum shasum; do
+  for tool in chmod cp curl date mkdir mktemp rm sha256sum shasum; do
     if path=$(command -v "$tool" 2>/dev/null); then
       ln -s "$path" "$1/$tool"
     fi
@@ -234,7 +234,9 @@ case_start checksum
 publish x86_64-unknown-linux-gnu
 printf 'other content\n' >"$work/release/fideslayer-x86_64-unknown-linux-gnu"
 run_case "$install_sh"
-if [ "$status" -ne 0 ] && not_installed && grep -q 'checksum mismatch' "$log"; then
+if [ "$status" -ne 0 ] && not_installed && grep -q 'checksum mismatch' "$log" &&
+  grep -q 'Nothing was installed. Run the installer again.' "$log" &&
+  grep -q '(FL-INSTALL-CHECKSUM) \[run ' "$log"; then
   pass "$name"
 else
   fail "$name" "status $status: $(cat "$log")"
@@ -299,6 +301,76 @@ if command -v shasum >/dev/null 2>&1; then
   fi
 else
   skip "$name" "shasum not installed"
+fi
+
+# This test runs only when pwsh is
+# installed. Without pwsh, the PowerShell path is untested.
+name="pwsh: download failure names the step and the next step"
+if command -v pwsh >/dev/null 2>&1; then
+  case_start pwsh-download
+  status=0
+  # shellcheck disable=SC2016 # the $env: names are PowerShell, not sh
+  env -i PATH="$PATH" HOME="$case_dir" TMPDIR="$case_dir/tmp" INSTALL_PS1="$here/../install.ps1" \
+    pwsh -NoProfile -Command 'function Invoke-WebRequest { throw [System.Exception]::new("no network") }
+try { Invoke-Expression (Get-Content -Raw $env:INSTALL_PS1) } catch { "$_"; exit 1 }' \
+    >"$log" 2>&1 || status=$?
+  if [ "$status" -ne 0 ] && grep -q 'no network' "$log" &&
+    grep -q 'Nothing was installed. Check the connection to github.com' "$log" &&
+    grep -q '(FL-INSTALL-DOWNLOAD) \[run ' "$log"; then
+    pass "$name"
+  else
+    fail "$name" "status $status: $(cat "$log")"
+  fi
+else
+  skip "$name" "pwsh not installed"
+fi
+
+# $1: PowerShell stubs. Runs install.ps1 and expects it to stop.
+ps_case() {
+  status=0
+  # shellcheck disable=SC2016 # PowerShell variables, not sh
+  env -i PATH="$PATH" HOME="$case_dir" TMPDIR="$case_dir/tmp" INSTALL_PS1="$here/../install.ps1" \
+    pwsh -NoProfile -Command "$1"'
+try { Invoke-Expression (Get-Content -Raw $env:INSTALL_PS1) } catch { "$_"; exit 1 }' \
+    >"$log" 2>&1 || status=$?
+}
+
+name="pwsh: an unreadable checksum names the true cause"
+if command -v pwsh >/dev/null 2>&1; then
+  case_start pwsh-checksum
+  # shellcheck disable=SC2016 # PowerShell variables, not sh
+  ps_case 'function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) if ($Uri -notlike "*.sha256") { Set-Content -Path $OutFile -Value x } }'
+  if [ "$status" -ne 0 ] && grep -q '(FL-INSTALL-CHECKSUM) \[run ' "$log" &&
+    grep -q 'does not exist' "$log" && ! grep -q 'null-valued' "$log"; then
+    pass "$name"
+  else
+    fail "$name" "status $status: $(cat "$log")"
+  fi
+else
+  skip "$name" "pwsh not installed"
+fi
+
+name="pwsh: a program that cannot start gives a code and a next step"
+if command -v pwsh >/dev/null 2>&1; then
+  case_start pwsh-start
+  # shellcheck disable=SC2016 # PowerShell variables, not sh
+  ps_case 'function gh { $global:LASTEXITCODE = 0 }
+function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) if ($Uri -like "*.sha256") { Set-Content -Path $OutFile -Value (Get-FileHash -Algorithm SHA256 -Path ($OutFile -replace "\.sha256$")).Hash; [IO.File]::SetUnixFileMode(($OutFile -replace "\.sha256$"), "UserRead,UserExecute") } else { Set-Content -Path $OutFile -Value x } }'
+  if [ "$status" -ne 0 ] && grep -q 'Cannot start' "$log" &&
+    grep -q '(FL-INSTALL-HOOK) \[run ' "$log"; then
+    pass "$name"
+  else
+    fail "$name" "status $status: $(cat "$log")"
+  fi
+else
+  skip "$name" "pwsh not installed"
+fi
+
+# A failed cleanup must say so: no silent Remove-Item in install.ps1.
+if grep -q "Remove-Item.*SilentlyContinue" "$here/../install.ps1"; then
+  fail install.ps1-cleanup "Remove-Item still hides its error"
+else
+  pass install.ps1-cleanup
 fi
 
 if [ "$failed" -ne 0 ]; then
