@@ -1,8 +1,10 @@
 #!/bin/sh
 # The plugin's hooks: get the released `fideslayer` binary once, then let
-# `fideslayer merge check` decide. A cloud session starts from an empty
-# container, so `fideslayer hook install` cannot be used there.
+# `fideslayer merge check` judge every tool call. A cloud session starts from
+# an empty container, so `fideslayer hook install` cannot be used there.
 # `merge-check.sh install` runs at session start and only gets the binary.
+# The script judges a call itself only where the CLI cannot: no binary, or a
+# binary that cannot start.
 set -u
 
 version=v0.3.0
@@ -10,6 +12,19 @@ releases=https://github.com/fideslayer/cli/releases/download
 mode=${1:-check}
 input=
 run=$(date -u +%Y%m%dT%H%M%SZ)-$$
+
+# Used only where the CLI cannot judge.
+merge_like() {
+  case $input in
+    *'"tool_name":"mcp__'* | *'"tool_name": "mcp__'*) return 0 ;;
+  esac
+  # Only the tool call is searched: the working folder's name is no command.
+  call=${input#*'"tool_input"'}
+  case $call in
+    *gh*[Mm]erge* | *[Mm]erge*gh* | *[Mm]erge*.sh* | *auto_merge*) return 0 ;;
+  esac
+  return 1
+}
 
 # Block the merge: a check that cannot run must not pass. At session start
 # there is nothing to block, so only say it. Quotes, backslashes and line
@@ -20,24 +35,13 @@ deny() {
     printf 'FidesLayer: %s\n' "$why" >&2
     exit 1
   fi
+  merge_like || exit 0
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"FidesLayer: %s"}}\n' "$why"
   exit 0
 }
 
 if [ "$mode" != install ]; then
   input=$(cat)
-  # Most tool calls merge nothing. They need no binary and no download. Only
-  # the tool call is searched: the working folder's name is no command.
-  call=${input#*'"tool_input"'}
-  case $input in
-    *'"tool_name":"mcp__'* | *'"tool_name": "mcp__'*) ;;
-    *)
-      case $call in
-        *gh*[Mm]erge* | *[Mm]erge*gh* | *[Mm]erge*.sh* | *auto_merge*) ;;
-        *) exit 0 ;;
-      esac
-      ;;
-  esac
 fi
 
 [ -n "${HOME:-}" ] || deny "HOME is not set (FL-PLUGIN-HOME)"
@@ -76,15 +80,19 @@ fetch() {
 # Scripts that merge without naming gh in the command (a Rein program's merge
 # script) call ~/.fideslayer/fideslayer. Never replace a `hook install` copy.
 if [ -L "$state/fideslayer" ] || [ ! -e "$state/fideslayer" ]; then
-  why=$(ln -sfn "$bin" "$state/fideslayer" 2>&1) || deny "cannot link ~/.fideslayer/fideslayer: $why (FL-PLUGIN-LINK)"
+  why=$(ln -sfn "$bin" "$state/fideslayer" 2>&1) || {
+    # The binary runs, so the CLI judges any call that is not a merge.
+    if [ "$mode" = install ] || merge_like; then deny "cannot link ~/.fideslayer/fideslayer: $why (FL-PLUGIN-LINK)"; fi
+  }
 fi
 
 [ "$mode" = install ] && exit 0
 
 printf '%s' "$input" | "$bin" merge check
 status=$?
+[ "$status" -eq 0 ] && exit 0
+# A binary that cannot start cannot judge, so a call that is not a merge passes.
+"$bin" --version >/dev/null 2>&1 || { merge_like || exit 0; }
 # 2 blocks. Any other failure of the check must block too.
-[ "$status" -eq 0 ] || {
-  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked (FL-PLUGIN-CHECK) [run %s]\n' "$status" "$run" >&2
-  exit 2
-}
+printf 'FidesLayer: the merge check failed with status %s, so the call is blocked (FL-PLUGIN-CHECK) [run %s]\n' "$status" "$run" >&2
+exit 2
