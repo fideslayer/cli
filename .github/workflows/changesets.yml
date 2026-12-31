@@ -26,6 +26,7 @@ jobs:
       - name: Require changeset
         # Inline check, not dorny/paths-filter: that action is not allowed here.
         run: |
+          trap 'echo "::error::Require changeset failed: exit $? from \"$BASH_COMMAND\" at line $LINENO. Re-run the job; if it fails again, open an issue with this run id. (run $GITHUB_RUN_ID)"' ERR
           base="refs/remotes/origin/$GITHUB_BASE_REF"
           git fetch --no-tags origin "+refs/heads/$GITHUB_BASE_REF:$base"
           changed=$(git diff --name-only "$base...HEAD")
@@ -35,12 +36,14 @@ jobs:
           changeset_changes=$(printf '%s\n' "$changed_added" | grep -E '^\.changeset/[^/]+\.md$' | grep -v -x '\.changeset/README\.md' || true)
           if [ -n "$src_changes" ] && [ -z "$changeset_changes" ]; then
             # A release pull request deletes the changesets it consumes and sets the version.
-            deleted=$(git diff --name-only --diff-filter=D "$base...HEAD" | grep -E '^\.changeset/[^/]+\.md$' | grep -v -x '\.changeset/README\.md' || true)
-            version_set=$(git diff "$base...HEAD" -- package.json | grep -E '^\+ *"version": *"[0-9]' || true)
+            deleted_files=$(git diff --name-only --diff-filter=D "$base...HEAD")
+            package_diff=$(git diff "$base...HEAD" -- package.json)
+            deleted=$(printf '%s\n' "$deleted_files" | grep -E '^\.changeset/[^/]+\.md$' | grep -v -x '\.changeset/README\.md' || true)
+            version_set=$(printf '%s\n' "$package_diff" | grep -E '^\+ *"version": *"[0-9]' || true)
             if [ -n "$deleted" ] && [ -n "$version_set" ]; then
               echo 'Release pull request: changesets consumed and version set. Passing.'
               exit 0
             fi
-            echo '::error::Source files changed but no .changeset/*.md file was added. Add a markdown file under .changeset/ whose front matter names the package and the bump, for example "fideslayer-cli": patch. Use empty front matter (--- then ---) for a change with no release note.'
+            echo '::error::Source files changed but no .changeset/*.md file was added. Add a markdown file under .changeset/ whose front matter names the package and the bump, for example "fideslayer-cli": patch. Use empty front matter (--- then ---) for a change with no release note. (run '"$GITHUB_RUN_ID)"
             exit 1
           fi

@@ -233,7 +233,8 @@ never touch your real home folder.
 
 ### Add a changeset
 
-A pull request that changes files outside `.changeset/` and `.github/` needs a changeset.
+Add one to each pull request. The `changeset-check` job fails when a needed one is
+missing.
 
 ```sh
 npm install --no-package-lock
@@ -247,13 +248,10 @@ Pick `fideslayer-cli` and the bump. For a change with no release note, run
 
 ```sh
 npm install --no-package-lock
-npm run version
+npm run version-packages
 ```
 
-`npm run version` sets the version in `package.json`, `Cargo.toml`,
-`Cargo.lock`, `plugin/.claude-plugin/plugin.json` and
-`plugin/scripts/merge-check.sh`, and writes `CHANGELOG.md`. Commit all the
-changed files and `CHANGELOG.md`, then open a pull request titled, for example,
+Commit all the changed files, then open a pull request titled, for example,
 `chore: release 0.3.1`. Merge it, then push the tag `v0.3.1`. The tag starts
 the release.
 
