@@ -32,7 +32,9 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.tag }}
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: cargo publish --dry-run --locked
+      - run: |
+          trap 'echo "::error::cargo publish --dry-run failed: exit $? from \"$BASH_COMMAND\" at line $LINENO. Read the log above for the cause, fix it, then push the fix or re-run the job. (run $GITHUB_RUN_ID)"' ERR
+          cargo publish --dry-run --locked
 
   publish:
     needs: dry-run
