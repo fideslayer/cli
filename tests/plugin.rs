@@ -192,3 +192,20 @@ fn a_missing_checksum_tool_is_not_a_mismatch() {
     assert!(log.contains("FL-PLUGIN-SHA-TOOL"), "{log}");
     assert!(!log.contains("FL-PLUGIN-CHECKSUM"), "{log}");
 }
+
+/// Each script runs alone from a raw URL, so each holds its own copy of the run code rule.
+#[test]
+fn the_run_code_rules_match() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let has = |file: &str, rule: &str| {
+        let text = std::fs::read_to_string(root.join(file)).unwrap();
+        assert!(text.contains(rule), "{file}: run code rule changed");
+    };
+    let sh = "run=$(date -u +%Y%m%dT%H%M%SZ)-$$";
+    has("plugin/scripts/merge-check.sh", sh);
+    has("install.sh", sh);
+    has(
+        "install.ps1",
+        r#"$run = (Get-Date).ToUniversalTime().ToString("yyyyMMdd'T'HHmmss'Z'") + "-$PID""#,
+    );
+}
