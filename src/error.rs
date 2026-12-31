@@ -122,7 +122,9 @@ pub enum Warning {
     #[error("cannot read a call from the browser ({0}); still waiting for the sign-in")]
     ReadCall(io::Error),
     /// A call that is not the sign-in got no answer.
-    #[error("cannot answer a call from the browser ({0}); reload the page")]
+    #[error(
+        "cannot answer a call from the browser ({0}); still waiting; finish the sign-in in the browser"
+    )]
     AnswerCall(io::Error),
     /// The program that an install replaced is still on the disk.
     #[error("cannot remove the old program {} ({err}); delete it by hand", path.display())]
@@ -190,7 +192,7 @@ mod tests {
         );
         assert_eq!(
             line(Warning::AnswerCall(io())),
-            "fideslayer: cannot answer a call from the browser (busy); reload the page"
+            "fideslayer: cannot answer a call from the browser (busy); still waiting; finish the sign-in in the browser"
         );
         assert_eq!(
             line(Warning::OldRemove {
