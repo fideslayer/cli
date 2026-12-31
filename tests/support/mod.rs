@@ -119,7 +119,7 @@ pub fn sign_in(config: &Config, base: &str) {
         "token_endpoint": format!("{base}/token"),
         "access_token": "test-token",
         "refresh_token": "r",
-        "expires_at": fideslayer::account::token::now() + 3600.0,
+        "expires_at": fideslayer::account::token::now().unwrap() + 3600.0,
     });
     fideslayer::store::save_json(&config.auth_path(), &session, 0o600).unwrap();
 }

@@ -2,6 +2,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTimeError;
 
 use crate::config::{SIGN_IN_HINT, TOKEN_VAR, sign_in_hint};
 
@@ -61,6 +62,8 @@ pub enum Error {
     },
     #[error("the sign-in answer has no {0}; try again in a minute")]
     MissingInAnswer(&'static str),
+    #[error("the system clock reads before 1970; set the date and time, then try again")]
+    Clock(#[source] SystemTimeError),
     #[error("the sign-in address is not valid; try again in a minute")]
     BadSignInAddress(#[source] url::ParseError),
     #[error("cannot receive the sign-in from the browser; try again")]
