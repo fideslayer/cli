@@ -3,6 +3,19 @@
 # `fideslayer merge check` decide. A cloud session starts from an empty
 # container, so `fideslayer hook install` cannot be used there.
 # `merge-check.sh install` runs at session start and only gets the binary.
+#
+# The FL-PLUGIN codes. One line per code: the cause, then the next step.
+# "Report it" means: open an issue at https://github.com/fideslayer/cli/issues
+# with the code, the run value, the status and the error output.
+# FL-PLUGIN-HOME: HOME is not set. Set HOME to your home folder. Start a new session.
+# FL-PLUGIN-MACHINE: No binary exists for this machine. Use Linux x86_64 or macOS. On Windows, turn off the plugin and use install.ps1.
+# FL-PLUGIN-FOLDER: A folder for the binary cannot be created. Fix the cause in the message. Retry.
+# FL-PLUGIN-RELEASE: The release does not have the binary. This is our fault. Report it.
+# FL-PLUGIN-DOWNLOAD: curl failed, for example on network, disk, certificate or server. Fix the cause that curl printed. Retry.
+# FL-PLUGIN-CHECKSUM: The checksum step failed. Start a new session. If it fails again, report it.
+# FL-PLUGIN-INSTALL: The binary cannot be installed. Fix the cause in the message. Retry.
+# FL-PLUGIN-LINK: The link ~/.fideslayer/fideslayer cannot be made. Fix the cause in the message. Retry.
+# FL-PLUGIN-CHECK: The merge check ended with a status that is not 0. Read the merge-hook message. Fix the call it names. If it names none, report it.
 set -u
 
 version=v0.3.0
@@ -11,18 +24,11 @@ mode=${1:-check}
 input=
 run=$(date -u +%Y%m%dT%H%M%SZ)-$$
 
-# The next step of a code. errors.txt is its only home. Without the file the
-# message still names the code, so the block stays.
-next_step() {
-  sed -n "s/^$1: / /p" "${0%/*}/../errors.txt" 2>/dev/null
-}
-
 # Block the merge: a check that cannot run must not pass. At session start
 # there is nothing to block, so only say it. Quotes, backslashes and line
 # breaks are removed, so the text needs no JSON escaping.
 deny() {
-  code=${1##*\(}
-  why=$(printf '%s' "$1$(next_step "${code%\)}") [run $run]" | tr '\n\t' '  ' | tr -d '"\\')
+  why=$(printf '%s' "$1 [run $run]" | tr '\n\t' '  ' | tr -d '"\\')
   if [ "$mode" = install ]; then
     printf 'FidesLayer: %s\n' "$why" >&2
     exit 1
@@ -92,6 +98,6 @@ printf '%s' "$input" | "$bin" merge check
 status=$?
 # 2 blocks. Any other failure of the check must block too.
 [ "$status" -eq 0 ] || {
-  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked (FL-PLUGIN-CHECK)%s [run %s]\n' "$status" "$(next_step FL-PLUGIN-CHECK)" "$run" >&2
+  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked (FL-PLUGIN-CHECK) [run %s]\n' "$status" "$run" >&2
   exit 2
 }
