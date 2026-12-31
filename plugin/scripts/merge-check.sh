@@ -14,8 +14,6 @@ input=
 run=$(date -u +%Y%m%dT%H%M%SZ)-$$
 note=
 
-# plugin/errors.txt is the catalog of the FL-PLUGIN-* codes.
-
 # Block the merge: a check that cannot run must not pass. At session start
 # there is nothing to block, so only say it. Quotes, backslashes and line
 # breaks are removed, so the text needs no JSON escaping.

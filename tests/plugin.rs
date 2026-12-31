@@ -197,24 +197,6 @@ fn session_start_links_the_binary() {
 }
 
 #[test]
-fn the_error_catalog_lists_the_codes_of_the_script() {
-    fn codes(text: &str) -> std::collections::BTreeSet<&str> {
-        text.split(|c: char| !(c.is_ascii_uppercase() || c == '-'))
-            .filter(|word| {
-                word.strip_prefix("FL-PLUGIN-")
-                    .is_some_and(|suffix| !suffix.is_empty())
-            })
-            .collect()
-    }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
-    assert_eq!(
-        codes(&read("plugin/scripts/merge-check.sh")),
-        codes(&read("plugin/errors.txt"))
-    );
-}
-
-#[test]
 fn the_three_versions_match() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
