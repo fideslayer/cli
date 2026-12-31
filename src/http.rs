@@ -18,7 +18,7 @@ const API_TIMEOUT: Duration = Duration::from_secs(300);
 static TRACE: OnceLock<String> = OnceLock::new();
 
 /// The trace code of this run, created on first use.
-fn run_trace() -> Result<&'static str, getrandom::Error> {
+pub(crate) fn run_trace() -> Result<&'static str, getrandom::Error> {
     if let Some(trace) = TRACE.get() {
         return Ok(trace);
     }

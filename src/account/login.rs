@@ -87,17 +87,19 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
         client_id,
         token_endpoint,
     );
-    let (status, body) = match &result {
+    let (status, kind, body) = match &result {
         Ok(()) => (
             "200 OK",
+            "text/plain; charset=utf-8",
             "FidesLayer sign-in is complete. You can close this tab.\n".to_owned(),
         ),
         Err(err) => (
             "400 Bad Request",
-            format!("FidesLayer sign-in failed: {}\n", chain(err)),
+            "text/html; charset=utf-8",
+            failure_page(err, http::run_trace().ok()),
         ),
     };
-    if let Err(err) = respond(&mut stream, status, &body) {
+    if let Err(err) = respond(&mut stream, status, kind, &body) {
         eprintln!("fideslayer: cannot show the result in the browser ({err})");
     }
     result
@@ -158,16 +160,56 @@ fn finish(
     }
 }
 
-/// The error and each source, as the terminal shows them.
-fn chain(err: &Error) -> String {
-    let mut text = err.to_string();
-    let mut source = std::error::Error::source(err);
-    while let Some(next) = source {
-        text.push_str(": ");
-        text.push_str(&next.to_string());
-        source = next.source();
+/// The browser page of a failed sign-in. It shows no error text; the cause
+/// goes to the browser console, and the full error stays on the terminal.
+fn failure_page(err: &Error, trace: Option<&str>) -> String {
+    let cause = page_cause(err);
+    let (shown, logged) = match trace {
+        Some(trace) => (
+            format!("Trace code: {}", escape(trace)),
+            format!("{cause} (trace code: {trace})"),
+        ),
+        None => (
+            "There is no trace code: the random bytes could not be read.".to_owned(),
+            format!("{cause} (no trace code)"),
+        ),
+    };
+    format!(
+        "<!doctype html>\n<meta charset=\"utf-8\">\n<title>FidesLayer sign-in failed</title>\n\
+         <p>Sorry, the FidesLayer sign-in failed.</p>\n<p>{shown}</p>\n\
+         <p>Next step: read the terminal for the cause, then try again.</p>\n\
+         <script>console.error({});</script>\n",
+        js(&format!("sign-in failed: {logged}"))
+    )
+}
+
+/// A short cause that holds no path, no OS text and no server text.
+fn page_cause(err: &Error) -> String {
+    match err {
+        Error::SignInHttp { step, status, .. } => format!("{step} returned HTTP {status}"),
+        Error::SignInRefused(_) => "sign-in was refused".to_owned(),
+        Error::File { action, .. } => format!("cannot {action}"),
+        Error::BadSignIn { .. } | Error::FileNotJson { .. } => {
+            "a local file is not valid".to_owned()
+        }
+        Error::SignInTimedOut | Error::StateMismatch | Error::NoCode => err.to_string(),
+        _ => "the sign-in could not finish".to_owned(),
     }
-    text
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+/// A JavaScript string literal. `<` is escaped, so the text cannot end the script.
+fn js(text: &str) -> String {
+    serde_json::to_string(text)
+        .expect("a string encodes as JSON")
+        .replace('<', "\\u003c")
 }
 
 /// Only these two texts go in: the rest of the body can hold a token.
@@ -237,7 +279,12 @@ fn answer(mut stream: TcpStream) -> io::Result<Option<(HashMap<String, String>, 
         Some(url) => Ok(Some((url.query_pairs().into_owned().collect(), stream))),
         None => {
             // A failed answer must not end the wait for the callback.
-            if let Err(err) = respond(&mut stream, "404 Not Found", "not found\n") {
+            if let Err(err) = respond(
+                &mut stream,
+                "404 Not Found",
+                "text/plain; charset=utf-8",
+                "not found\n",
+            ) {
                 eprintln!("fideslayer: cannot answer a call from the browser ({err})");
             }
             Ok(None)
@@ -245,10 +292,10 @@ fn answer(mut stream: TcpStream) -> io::Result<Option<(HashMap<String, String>, 
     }
 }
 
-fn respond(stream: &mut TcpStream, status: &str, body: &str) -> io::Result<()> {
+fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &str) -> io::Result<()> {
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )?;
     Ok(())
@@ -275,5 +322,21 @@ mod tests {
         let _streams = client.join().unwrap();
         let (params, _) = found.expect("the callback came in");
         assert_eq!(params.get("code").map(String::as_str), Some("abc"));
+    }
+
+    #[test]
+    fn the_failure_page_shows_no_value_or_path_but_the_trace_code() {
+        let trace = "0123abcd";
+        let refused = failure_page(&Error::SignInRefused("</script><b>".into()), Some(trace));
+        assert!(!refused.contains("</script><b>"), "{refused}");
+        assert!(refused.contains(trace), "{refused}");
+        let file = Error::File {
+            action: "write the sign-in file",
+            path: "/secret/dir/auth.json".into(),
+            source: io::Error::other("disk"),
+        };
+        let page = failure_page(&file, Some(trace));
+        assert!(!page.contains("/secret/dir/auth.json"), "{page}");
+        assert!(page.contains(trace), "{page}");
     }
 }

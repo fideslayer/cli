@@ -154,10 +154,9 @@ fn a_failed_exchange_is_shown_in_the_tab_not_as_complete() {
     let text = tab.recv().unwrap();
     assert!(!text.contains("complete"), "{text}");
     assert!(text.contains("sign-in failed"), "{text}");
-    assert!(
-        text.contains("HTTP 400: invalid_grant: bad verifier"),
-        "{text}"
-    );
+    assert!(text.contains("HTTP 400"), "{text}");
+    assert!(text.contains("console.error"), "{text}");
+    assert!(!text.contains("bad verifier"), "{text}");
     assert!(!text.contains("secret-token"), "{text}");
 }
 
