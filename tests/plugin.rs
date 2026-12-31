@@ -30,6 +30,15 @@ impl Plugin {
         Self { home }
     }
 
+    /// Puts a cached binary in place: a script with this body.
+    fn cache(&self, body: &str) {
+        let dir = self.home.path().join(".fideslayer/plugin/v0.3.0");
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("fideslayer");
+        std::fs::write(&bin, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     fn run(&self, input: &str, args: &[&str], fail: bool) -> Output {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin/scripts/merge-check.sh");
         let path: PathBuf = self.home.path().into();
@@ -92,6 +101,24 @@ fn a_failed_download_denies_the_merge() {
     let out = Plugin::new().stdout(input, true);
     assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
     assert!(out.contains("FL-PLUGIN-RELEASE"), "{out}");
+}
+
+#[test]
+fn a_broken_cached_binary_says_how_to_recover() {
+    let plugin = Plugin::new();
+    plugin.cache("exit 3");
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let out = plugin.run(input, &[], false);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("FL-PLUGIN-CHECK"), "{err}");
+    assert!(err.contains("This is our fault"), "{err}");
+    assert!(err.contains("Delete the cached binary"), "{err}");
+    assert!(
+        err.contains(".fideslayer/plugin/v0.3.0/fideslayer"),
+        "{err}"
+    );
+    assert!(err.contains("report it with code 3"), "{err}");
 }
 
 #[test]

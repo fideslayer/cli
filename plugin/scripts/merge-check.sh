@@ -85,6 +85,6 @@ printf '%s' "$input" | "$bin" merge check
 status=$?
 # 2 blocks. Any other failure of the check must block too.
 [ "$status" -eq 0 ] || {
-  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked (FL-PLUGIN-CHECK) [run %s]\n' "$status" "$run" >&2
+  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked. This is our fault, not your setup. Delete the cached binary %s and try again. If it fails again, report it with code %s and run %s (FL-PLUGIN-CHECK)\n' "$status" "$bin" "$status" "$run" >&2
   exit 2
 }
