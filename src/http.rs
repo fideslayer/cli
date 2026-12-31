@@ -47,7 +47,8 @@ pub fn report(err: Error) -> String {
     format!("{err:#} (trace code: {trace})")
 }
 
-/// A HTTP answer. A body that is not a JSON object reads as empty.
+/// A HTTP answer. A body that is not a JSON object reads as empty, and a
+/// 2xx body that is not JSON is an error.
 #[derive(Debug)]
 pub struct Reply {
     pub status: u16,
@@ -78,7 +79,11 @@ fn finish(response: Result<Response<Body>, ureq::Error>) -> Result<Reply, Error>
         .map_err(|source| Error::ReadAnswer { status, source })?;
     let body = match serde_json::from_str::<Value>(&text) {
         Ok(Value::Object(map)) => map,
-        _ => Map::new(),
+        Ok(_) => Map::new(),
+        Err(source) if (200..300).contains(&status) => {
+            return Err(Error::AnswerNotJson { status, source });
+        }
+        Err(_) => Map::new(),
     };
     Ok(Reply { status, body })
 }
@@ -128,4 +133,22 @@ pub fn send(
     }
     .map_err(Error::BadRequest)?;
     Ok(agent(API_TIMEOUT).run(request)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answer(status: u16, text: &str) -> Result<Reply, Error> {
+        let body = ureq::Body::builder().data(text);
+        finish(Ok(Response::builder().status(status).body(body).unwrap()))
+    }
+
+    #[test]
+    fn a_2xx_answer_must_be_json_and_an_error_answer_reads_empty() {
+        let err = answer(200, "<html>oops</html>").unwrap_err();
+        assert!(matches!(err, Error::AnswerNotJson { status: 200, .. }));
+        let reply = answer(502, "<html>oops</html>").unwrap();
+        assert_eq!((reply.status, reply.body.len()), (502, 0));
+    }
 }
