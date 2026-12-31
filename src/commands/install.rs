@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use crate::config::Config;
-use crate::error::{Error, line};
+use crate::error::{Error, Warning, line};
 use crate::http;
 use crate::store;
 
@@ -92,7 +92,7 @@ fn remove_old(old: &Path) {
     {
         eprintln!(
             "{}",
-            line(http::report(Error::OldRemove {
+            line(http::report(Warning::OldRemove {
                 path: old.to_owned(),
                 err,
             }))

@@ -36,14 +36,14 @@ fn traceparent() -> Result<String, Error> {
 
 /// The text of an error for the user, with a trace code. An API answer's
 /// trace code wins; without random bytes, the cause takes the code's place.
-pub fn report(err: Error) -> String {
-    let trace = match &err {
-        Error::Api {
+pub fn report(err: impl Into<anyhow::Error>) -> String {
+    let err = err.into(); // Its `{:#}` adds each source.
+    let trace = match err.downcast_ref() {
+        Some(Error::Api {
             trace_id: Some(id), ..
-        } => id.clone(),
+        }) => id.clone(),
         _ => run_trace().map_or_else(|cause| format!("none, {cause}"), |trace| trace.to_owned()),
     };
-    let err = anyhow::Error::from(err); // Its `{:#}` adds each source.
     format!("{err:#} (trace code: {trace})")
 }
 
