@@ -95,7 +95,7 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
         Err(err) => ("400 Bad Request", Error::SignInPage(chain(err)).to_string()),
     };
     if let Err(err) = respond(&mut stream, status, &body) {
-        eprintln!("{}", line(Error::ShowResult(err)));
+        eprintln!("{}", line(http::report(Error::ShowResult(err))));
     }
     result
 }
@@ -208,7 +208,7 @@ fn wait_for_callback(
                 Ok(Some(found)) => return Ok(Some(found)),
                 Ok(None) => {}
                 // One bad connection must not end the sign-in.
-                Err(err) => eprintln!("{}", line(Error::ReadCall(err))),
+                Err(err) => eprintln!("{}", line(http::report(Error::ReadCall(err)))),
             },
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if Instant::now() >= deadline {
@@ -233,7 +233,7 @@ fn answer(mut stream: TcpStream) -> io::Result<Option<(HashMap<String, String>, 
         None => {
             // A failed answer must not end the wait for the callback.
             if let Err(err) = respond(&mut stream, "404 Not Found", "not found\n") {
-                eprintln!("{}", line(Error::AnswerCall(err)));
+                eprintln!("{}", line(http::report(Error::AnswerCall(err))));
             }
             Ok(None)
         }

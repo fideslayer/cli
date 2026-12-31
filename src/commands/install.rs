@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::config::Config;
 use crate::error::{Error, line};
+use crate::http;
 use crate::store;
 
 /// The subcommand the hook runs. Its arguments are fixed by this crate.
@@ -91,10 +92,10 @@ fn remove_old(old: &Path) {
     {
         eprintln!(
             "{}",
-            line(Error::OldRemove {
+            line(http::report(Error::OldRemove {
                 path: old.to_owned(),
                 err,
-            })
+            }))
         );
     }
 }
