@@ -105,13 +105,13 @@ pub enum Error {
     ApiNoReason(ureq::http::StatusCode),
     #[error("cannot open the browser ({0}); open the address above")]
     BrowserOpen(io::Error),
-    #[error("cannot show the sign-in address ({0})")]
+    #[error("cannot show the sign-in address ({0}); try again")]
     ShowAddress(io::Error),
-    #[error("cannot show the result in the browser ({0})")]
+    #[error("cannot show the result in the browser ({0}); the result is in the terminal")]
     ShowResult(io::Error),
     #[error("cannot read a call from the browser ({0}); still waiting for the sign-in")]
     ReadCall(io::Error),
-    #[error("cannot answer a call from the browser ({0})")]
+    #[error("cannot answer a call from the browser ({0}); reload the page")]
     AnswerCall(io::Error),
     #[error("cannot remove the old program {} ({err}); delete it by hand", path.display())]
     OldRemove { path: PathBuf, err: io::Error },
@@ -166,11 +166,11 @@ mod tests {
         );
         assert_eq!(
             line(Error::ShowAddress(io())),
-            "fideslayer: cannot show the sign-in address (busy)"
+            "fideslayer: cannot show the sign-in address (busy); try again"
         );
         assert_eq!(
             line(Error::ShowResult(io())),
-            "fideslayer: cannot show the result in the browser (busy)"
+            "fideslayer: cannot show the result in the browser (busy); the result is in the terminal"
         );
         assert_eq!(
             line(Error::ReadCall(io())),
@@ -178,7 +178,7 @@ mod tests {
         );
         assert_eq!(
             line(Error::AnswerCall(io())),
-            "fideslayer: cannot answer a call from the browser (busy)"
+            "fideslayer: cannot answer a call from the browser (busy); reload the page"
         );
         assert_eq!(
             line(Error::OldRemove {
