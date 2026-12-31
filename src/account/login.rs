@@ -92,7 +92,10 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
             "200 OK",
             "FidesLayer sign-in is complete. You can close this tab.\n".to_owned(),
         ),
-        Err(err) => ("400 Bad Request", Error::SignInPage(chain(err)).to_string()),
+        Err(err) => (
+            "400 Bad Request",
+            format!("FidesLayer sign-in failed: {}\n", chain(err)),
+        ),
     };
     if let Err(err) = respond(&mut stream, status, &body) {
         eprintln!("{}", line(http::report(Error::ShowResult(err))));

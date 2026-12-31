@@ -115,9 +115,6 @@ pub enum Error {
     AnswerCall(io::Error),
     #[error("cannot remove the old program {} ({err}); delete it by hand", path.display())]
     OldRemove { path: PathBuf, err: io::Error },
-    /// The page text of a failed sign-in. It is not a line of the terminal.
-    #[error("FidesLayer sign-in failed: {0}\n")]
-    SignInPage(String),
 }
 
 /// The line a user reads on a failure: the program name, then the message.
@@ -189,10 +186,6 @@ mod tests {
                 err: io(),
             }),
             "fideslayer: cannot remove the old program fideslayer.exe.old (busy); delete it by hand"
-        );
-        assert_eq!(
-            Error::SignInPage("x".to_owned()).to_string(),
-            "FidesLayer sign-in failed: x\n"
         );
     }
 }
