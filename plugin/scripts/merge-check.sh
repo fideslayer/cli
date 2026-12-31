@@ -118,8 +118,9 @@ if [ -L "$state/fideslayer" ] || [ ! -e "$state/fideslayer" ]; then
   why=$(ln -sfn "$bin" "$state/fideslayer" 2>&1) || deny "cannot link ~/.fideslayer/fideslayer: $why (FL-PLUGIN-LINK)"
 fi
 
-# Claude Code hides the stderr of a hook that passes, so a note is also a
-# systemMessage: at session start, or when the check gives no answer.
+# Claude Code hides the stderr of a hook that passes, so the note joins
+# every hook answer as a systemMessage: at session start, or beside the
+# check's own answer.
 if [ "$mode" = install ]; then
   [ -z "$note" ] || printf '{"systemMessage":"%s"}\n' "$note"
   exit 0
@@ -127,7 +128,27 @@ fi
 
 out=$(printf '%s' "$input" | "$bin" merge check)
 status=$?
-# The binary's answer passes through unchanged.
+# The note joins the check's answer as a systemMessage, so a fallback
+# notice is never dropped. The answer's own fields stay as the binary
+# wrote them. The note has no quotes, backslashes or line breaks, so it
+# needs no JSON escaping.
+if [ -n "$note" ] && [ -n "$out" ]; then
+  case $out in
+    *'"systemMessage":"'*)
+      # The answer already carries a systemMessage: join the note to it.
+      out=$(printf '%s\n' "$out" | sed "s|\"systemMessage\":\"|&$note |")
+      ;;
+    '{}')
+      # An empty answer takes the note as its only field.
+      out="{\"systemMessage\":\"$note\"}"
+      ;;
+    ?*'}')
+      # Emit the note beside the answer, as a systemMessage of its own.
+      out="${out%?},\"systemMessage\":\"$note\"}"
+      ;;
+  esac
+fi
+# A check that gives no answer still carries the note.
 [ -z "$note" ] || [ -n "$out" ] || [ "$status" -ne 0 ] || out="{\"systemMessage\":\"$note\"}"
 [ -z "$out" ] || printf '%s\n' "$out"
 # 2 blocks. Any other failure of the check must block too.

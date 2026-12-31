@@ -115,7 +115,8 @@ fn an_unpublished_version_uses_the_latest_release() {
     let version = concat!("v", env!("CARGO_PKG_VERSION"));
     assert!(!plugins.join(version).join("fideslayer").exists());
     let cached = plugins.join(format!("{version}-unpublished/fideslayer"));
-    // The check's answer passes through unchanged.
+    // The note joins every answer, and the answer's own fields stay as
+    // the binary wrote them.
     let check = |answer: &str| {
         let script = format!("#!/bin/sh\ncat >/dev/null; printf '%s' '{answer}'\n");
         std::fs::write(&cached, script).unwrap();
@@ -129,9 +130,30 @@ fn an_unpublished_version_uses_the_latest_release() {
         .unwrap();
     assert!(note.contains("FL-PLUGIN-UNPUBLISHED"), "{note}");
     assert!(note.contains("is not published"), "{note}");
-    for answer in ["{}", r#"{"a":1,"systemMessage":"own"}"#] {
-        assert_eq!(check(answer), format!("{answer}\n"));
-    }
+    // The run code differs between calls.
+    let note = note.split(" [run ").next().unwrap();
+    let without_run = |out: &str| {
+        let (head, rest) = out.split_once(" [run ").unwrap();
+        format!("{head}{}", rest.split_once(']').unwrap().1)
+    };
+    // A deny answer carries the note beside it, as a systemMessage.
+    let deny = r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"no"}}"#;
+    let out = check(deny);
+    assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
+    assert!(
+        without_run(&out).ends_with(&format!("\"systemMessage\":\"{note}\"}}\n")),
+        "{out}"
+    );
+    // An answer with its own systemMessage joins the note to it.
+    assert_eq!(
+        without_run(&check(r#"{"a":1,"systemMessage":"own","b":2}"#)),
+        format!("{{\"a\":1,\"systemMessage\":\"{note} own\",\"b\":2}}\n")
+    );
+    // An answer without one gets the note beside it.
+    assert_eq!(
+        without_run(&check("{}")),
+        format!("{{\"systemMessage\":\"{note}\"}}\n")
+    );
     // A refused lookup reuses the fallback.
     for status in ["403", "429"] {
         std::fs::write(plugin.home.path().join("api"), status).unwrap();
