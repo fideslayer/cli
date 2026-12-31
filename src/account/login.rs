@@ -14,7 +14,7 @@ use url::Url;
 
 use crate::account::token::{self, Session};
 use crate::config::Config;
-use crate::error::Error;
+use crate::error::{Error, Warning, warn};
 use crate::http;
 
 const CALLBACK_WAIT: Duration = Duration::from_secs(300);
@@ -100,7 +100,7 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
         ),
     };
     if let Err(err) = respond(&mut stream, status, kind, &body) {
-        eprintln!("fideslayer: cannot show the result in the browser ({err})");
+        warn(Warning::ShowResult(err));
     }
     result
 }
@@ -253,9 +253,7 @@ fn wait_for_callback(
                 Ok(Some(found)) => return Ok(Some(found)),
                 Ok(None) => {}
                 // One bad connection must not end the sign-in.
-                Err(err) => eprintln!(
-                    "fideslayer: cannot read a call from the browser ({err}); still waiting for the sign-in"
-                ),
+                Err(err) => warn(Warning::ReadCall(err)),
             },
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if Instant::now() >= deadline {
@@ -271,9 +269,9 @@ fn wait_for_callback(
 fn answer(mut stream: TcpStream) -> io::Result<Option<(HashMap<String, String>, TcpStream)>> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    let mut line = String::new();
-    BufReader::new(&stream).read_line(&mut line)?;
-    let target = line.split_whitespace().nth(1).unwrap_or("/");
+    let mut request = String::new();
+    BufReader::new(&stream).read_line(&mut request)?;
+    let target = request.split_whitespace().nth(1).unwrap_or("/");
     let url = Url::parse(&format!("http://127.0.0.1{target}")).ok();
     match url.filter(|u| u.path() == "/callback") {
         Some(url) => Ok(Some((url.query_pairs().into_owned().collect(), stream))),
@@ -285,7 +283,7 @@ fn answer(mut stream: TcpStream) -> io::Result<Option<(HashMap<String, String>, 
                 "text/plain; charset=utf-8",
                 "not found\n",
             ) {
-                eprintln!("fideslayer: cannot answer a call from the browser ({err})");
+                warn(Warning::AnswerCall(err));
             }
             Ok(None)
         }
