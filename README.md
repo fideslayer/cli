@@ -231,6 +231,32 @@ cargo test --all-targets --locked
 The tests use fake servers on loopback. They never call FidesLayer, and they
 never touch your real home folder.
 
+### Add a changeset
+
+A pull request that changes files outside `.changeset/` and `.github/` needs a changeset.
+
+```sh
+npm install --no-package-lock
+npx changeset
+```
+
+Pick `fideslayer-cli` and the bump. For a change with no release note, run
+`npx changeset add --empty` instead.
+
+### Make a release
+
+```sh
+npm install --no-package-lock
+npm run version
+```
+
+`npm run version` sets the version in `package.json`, `Cargo.toml`,
+`Cargo.lock`, `plugin/.claude-plugin/plugin.json` and
+`plugin/scripts/merge-check.sh`, and writes `CHANGELOG.md`. Commit all the
+changed files and `CHANGELOG.md`, then open a pull request titled, for example,
+`chore: release 0.3.1`. Merge it, then push the tag `v0.3.1`. The tag starts
+the release.
+
 ## License
 
 Functional Source License, Version 1.1, ALv2 Future License. See `LICENSE`.

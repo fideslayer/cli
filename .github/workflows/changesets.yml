@@ -1,0 +1,46 @@
+name: Changesets
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: changesets-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  changeset-check:
+    # Dependabot PRs add no changeset file, so they skip this check.
+    # The release policy for their runtime bumps is not decided yet.
+    # A push or reopen by anyone else to a Dependabot PR still runs it.
+    # Limit: a later push by Dependabot itself sets github.actor to dependabot[bot], so that run is skipped too.
+    if: github.event.pull_request.user.login != 'dependabot[bot]' || github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Pinned to a full commit SHA, as in ci.yml.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Require changeset
+        # Inline check, not dorny/paths-filter: that action is not allowed here.
+        run: |
+          base="refs/remotes/origin/$GITHUB_BASE_REF"
+          git fetch --no-tags origin "+refs/heads/$GITHUB_BASE_REF:$base"
+          changed=$(git diff --name-only "$base...HEAD")
+          # Only added or modified changeset files count: a deleted one is not a change note.
+          changed_added=$(git diff --name-only --diff-filter=AMR "$base...HEAD")
+          src_changes=$(printf '%s\n' "$changed" | grep -v -e '^\.changeset/' -e '^\.github/' | grep . || true)
+          changeset_changes=$(printf '%s\n' "$changed_added" | grep -E '^\.changeset/[^/]+\.md$' | grep -v -x '\.changeset/README\.md' || true)
+          if [ -n "$src_changes" ] && [ -z "$changeset_changes" ]; then
+            # A release pull request deletes the changesets it consumes and sets the version.
+            deleted=$(git diff --name-only --diff-filter=D "$base...HEAD" | grep -E '^\.changeset/[^/]+\.md$' | grep -v -x '\.changeset/README\.md' || true)
+            version_set=$(git diff "$base...HEAD" -- package.json | grep -E '^\+ *"version": *"[0-9]' || true)
+            if [ -n "$deleted" ] && [ -n "$version_set" ]; then
+              echo 'Release pull request: changesets consumed and version set. Passing.'
+              exit 0
+            fi
+            echo '::error::Source files changed but no .changeset/*.md file was added. Add a markdown file under .changeset/ whose front matter names the package and the bump, for example "fideslayer-cli": patch. Use empty front matter (--- then ---) for a change with no release note.'
+            exit 1
+          fi

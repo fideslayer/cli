@@ -102,10 +102,113 @@ fn session_start_links_the_binary() {
 }
 
 #[test]
-fn the_three_versions_match() {
+fn every_version_matches() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
     let version = env!("CARGO_PKG_VERSION");
+    assert!(read("package.json").contains(&format!("\n  \"version\": \"{version}\",\n")));
     assert!(read("plugin/scripts/merge-check.sh").contains(&format!("\nversion=v{version}\n")));
     assert!(read("plugin/.claude-plugin/plugin.json").contains(&format!("\"{version}\"")));
+}
+
+const TARGETS: [&str; 4] = [
+    "Cargo.toml",
+    "Cargo.lock",
+    "plugin/.claude-plugin/plugin.json",
+    "plugin/scripts/merge-check.sh",
+];
+
+/// A temporary copy of the sync script, package.json and the four files it sets.
+fn sync_copy(old: &str) -> tempfile::TempDir {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = tempfile::tempdir().unwrap();
+    for file in ["scripts/sync-version.sh", "package.json"]
+        .into_iter()
+        .chain(TARGETS)
+    {
+        let to = dir.path().join(file);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(root.join(file), &to).unwrap();
+    }
+    let script = dir.path().join("plugin/scripts/merge-check.sh");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let package = dir.path().join("package.json");
+    let text = std::fs::read_to_string(&package).unwrap();
+    let text = text.replacen(
+        &format!("\n  \"version\": \"{old}\",\n"),
+        "\n  \"version\": \"9.8.7\",\n",
+        1,
+    );
+    std::fs::write(&package, text).unwrap();
+    dir
+}
+
+fn read_in(dir: &Path, file: &str) -> String {
+    std::fs::read_to_string(dir.join(file)).unwrap()
+}
+
+fn run_sync(dir: &Path) -> Output {
+    Command::new("sh")
+        .arg("scripts/sync-version.sh")
+        .current_dir(dir)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn sync_script_sets_the_version_in_every_file() {
+    let old = env!("CARGO_PKG_VERSION");
+    let dir = sync_copy(old);
+    let dir = dir.path();
+    let before = TARGETS.map(|file| read_in(dir, file));
+    let expected = [
+        before[0].replacen(&format!("version = \"{old}\""), "version = \"9.8.7\"", 1),
+        before[1].replacen(
+            &format!("name = \"fideslayer\"\nversion = \"{old}\""),
+            "name = \"fideslayer\"\nversion = \"9.8.7\"",
+            1,
+        ),
+        before[2].replacen(
+            &format!("\"version\": \"{old}\""),
+            "\"version\": \"9.8.7\"",
+            1,
+        ),
+        before[3].replacen(&format!("\nversion=v{old}\n"), "\nversion=v9.8.7\n", 1),
+    ];
+    let out = run_sync(dir);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for (i, file) in TARGETS.iter().enumerate() {
+        assert_ne!(expected[i], before[i], "{file} has no version line");
+        assert_eq!(read_in(dir, file), expected[i], "{file}");
+    }
+    let mode = std::fs::metadata(dir.join("plugin/scripts/merge-check.sh"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o755);
+}
+
+#[test]
+fn sync_script_changes_nothing_when_a_version_line_is_missing() {
+    let old = env!("CARGO_PKG_VERSION");
+    let dir = sync_copy(old);
+    let dir = dir.path();
+    let lock = read_in(dir, "Cargo.lock");
+    let without = lock.replacen(
+        &format!("name = \"fideslayer\"\nversion = \"{old}\"\n"),
+        "name = \"fideslayer\"\n",
+        1,
+    );
+    assert_ne!(lock, without);
+    std::fs::write(dir.join("Cargo.lock"), &without).unwrap();
+    let before = TARGETS.map(|file| read_in(dir, file));
+    let out = run_sync(dir);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Cargo.lock"), "{stderr}");
+    assert_eq!(TARGETS.map(|file| read_in(dir, file)), before);
 }
