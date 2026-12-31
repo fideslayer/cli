@@ -325,6 +325,47 @@ else
   skip "$name" "pwsh not installed"
 fi
 
+# $1: PowerShell stubs. Runs install.ps1 and expects it to stop.
+ps_case() {
+  status=0
+  # shellcheck disable=SC2016 # PowerShell variables, not sh
+  env -i PATH="$PATH" HOME="$case_dir" TMPDIR="$case_dir/tmp" INSTALL_PS1="$here/../install.ps1" \
+    pwsh -NoProfile -Command "$1"'
+try { Invoke-Expression (Get-Content -Raw $env:INSTALL_PS1) } catch { "$_"; exit 1 }' \
+    >"$log" 2>&1 || status=$?
+}
+
+name="pwsh: an unreadable checksum names the true cause"
+if command -v pwsh >/dev/null 2>&1; then
+  case_start pwsh-checksum
+  # shellcheck disable=SC2016 # PowerShell variables, not sh
+  ps_case 'function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) if ($Uri -notlike "*.sha256") { Set-Content -Path $OutFile -Value x } }'
+  if [ "$status" -ne 0 ] && grep -q '(FL-INSTALL-CHECKSUM) \[run ' "$log" &&
+    grep -q 'does not exist' "$log" && ! grep -q 'null-valued' "$log"; then
+    pass "$name"
+  else
+    fail "$name" "status $status: $(cat "$log")"
+  fi
+else
+  skip "$name" "pwsh not installed"
+fi
+
+name="pwsh: a program that cannot start gives a code and a next step"
+if command -v pwsh >/dev/null 2>&1; then
+  case_start pwsh-start
+  # shellcheck disable=SC2016 # PowerShell variables, not sh
+  ps_case 'function gh { $global:LASTEXITCODE = 0 }
+function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) if ($Uri -like "*.sha256") { Set-Content -Path $OutFile -Value (Get-FileHash -Algorithm SHA256 -Path ($OutFile -replace "\.sha256$")).Hash; [IO.File]::SetUnixFileMode(($OutFile -replace "\.sha256$"), "UserRead,UserExecute") } else { Set-Content -Path $OutFile -Value x } }'
+  if [ "$status" -ne 0 ] && grep -q 'Cannot start' "$log" &&
+    grep -q '(FL-INSTALL-HOOK) \[run ' "$log"; then
+    pass "$name"
+  else
+    fail "$name" "status $status: $(cat "$log")"
+  fi
+else
+  skip "$name" "pwsh not installed"
+fi
+
 # A failed cleanup must say so: no silent Remove-Item in install.ps1.
 if grep -q "Remove-Item.*SilentlyContinue" "$here/../install.ps1"; then
   fail install.ps1-cleanup "Remove-Item still hides its error"

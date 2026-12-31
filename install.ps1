@@ -36,8 +36,8 @@ try {
 
 # Check the SHA256. The .sha256 file reads: "<hash>  <file name>".
 try {
-    $expected = ((Get-Content -Path $sum -TotalCount 1) -split '\s+')[0].ToLower()
-    $actual = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLower()
+    $expected = ((Get-Content -Path $sum -TotalCount 1 -ErrorAction Stop) -split '\s+')[0].ToLower()
+    $actual = (Get-FileHash -Algorithm SHA256 -Path $exe -ErrorAction Stop).Hash.ToLower()
 } catch {
     Stop-Install 'FL-INSTALL-CHECKSUM' "Cannot read the checksum of $name. $($_.Exception.Message.TrimEnd('.'))." 'Nothing was installed. Run the installer again.'
 }
@@ -55,7 +55,11 @@ if (Get-Command gh -ErrorAction SilentlyContinue) {
     Write-Host 'gh is not installed, so build provenance was not checked.'
 }
 
-& $exe hook install
+try {
+    & $exe hook install
+} catch {
+    Stop-Install 'FL-INSTALL-HOOK' "Cannot start $name. $($_.Exception.Message.TrimEnd('.'))." 'Nothing was installed. Check that antivirus or AppLocker does not block the file, then run the installer again.'
+}
 if ($LASTEXITCODE -ne 0) {
     Stop-Install 'FL-INSTALL-HOOK' "hook install failed with exit code $LASTEXITCODE." 'Read the message above, then run the installer again.'
 }
