@@ -8,7 +8,8 @@ run=$(date -u +%Y%m%dT%H%M%SZ)-$$
 sync='then run "sh scripts/sync-version.sh" again'
 again=$sync
 # A failed bump can leave a new version and changelog section, and a second bump would add to them.
-[ "${1:-}" != --bump ] || again='then remove the new section of CHANGELOG.md if there is one, and run "git checkout -- package.json .changeset" and "npm run version-packages"'
+undo='remove the new section of CHANGELOG.md if there is one, and run "git checkout -- package.json .changeset"'
+[ "${1:-}" != --bump ] || again="then $undo and \"npm run version-packages\""
 
 fail() {
   printf 'sync-version: %s [run %s]\n' "$1" "$run" >&2
@@ -19,7 +20,8 @@ cd "$(dirname "$0")/.." || fail "cannot open the repository folder. Check its pe
 
 if [ "${1:-}" = --bump ]; then
   before=$(cat package.json) || fail "package.json: cannot read it. Restore it, $again"
-  changeset version || fail "changeset version failed. Read the error above and correct it. If the command is not found, run \"npm install --no-package-lock\". If there is no unreleased changeset, add one with \"npx changeset\". Then${again#then}"
+  # Undo first: the checkout would also undo a correction to a changeset.
+  changeset version || fail "changeset version failed. Read the error above. First $undo. Then correct the cause. If the command is not found, run \"npm install --no-package-lock\". If there is no unreleased changeset, add one with \"npx changeset\". Then run \"npm run version-packages\" again"
   # Empty changesets exit 0 and change no version.
   [ "$before" != "$(cat package.json)" ] || fail "no changeset asks for a bump, so the version did not change. Add a changeset with a bump with \"npx changeset\", $again"
   again=$sync

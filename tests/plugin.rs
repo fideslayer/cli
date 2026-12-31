@@ -343,6 +343,9 @@ fn sync_script_stops_when_the_bump_fails_after_it_wrote_the_version() {
         r#"printf '{\n  "version": "9.9.9"\n}\n' > package.json; exit 1"#,
     );
     assert!(stderr.contains("changeset version failed"), "{stderr}");
+    // The checkout would also undo the correction, so it comes first.
+    let undo = stderr.find("git checkout -- package.json").unwrap();
+    assert!(undo < stderr.find("correct the cause").unwrap(), "{stderr}");
     assert_eq!(TARGETS.map(|file| read_in(dir, file)), before);
 }
 
