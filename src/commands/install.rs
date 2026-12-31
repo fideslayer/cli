@@ -10,8 +10,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use crate::config::Config;
-use crate::error::{Error, Warning, line};
-use crate::http;
+use crate::error::{Error, Warning, warn};
 use crate::store;
 
 /// The subcommand the hook runs. Its arguments are fixed by this crate.
@@ -90,13 +89,10 @@ fn remove_old(old: &Path) {
     if let Err(err) = fs::remove_file(old)
         && err.kind() != io::ErrorKind::NotFound
     {
-        eprintln!(
-            "{}",
-            line(http::report(Warning::OldRemove {
-                path: old.to_owned(),
-                err,
-            }))
-        );
+        warn(Warning::OldRemove {
+            path: old.to_owned(),
+            err,
+        });
     }
 }
 

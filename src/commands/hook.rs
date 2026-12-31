@@ -5,8 +5,7 @@ use std::io::{self, Write};
 use crate::account::login;
 use crate::commands::install;
 use crate::config::Config;
-use crate::error::{Error, Warning, line};
-use crate::http;
+use crate::error::{Error, Warning, warn};
 
 pub fn install(config: &Config) -> Result<(), Error> {
     let exe = std::env::current_exe().map_err(Error::NoProgramPath)?;
@@ -21,10 +20,10 @@ pub fn sign_in(config: &Config) -> Result<(), Error> {
         println!("Sign in at this address if the browser does not open:\n{url}");
         // Sign-in goes on: the address is on the screen.
         if let Err(err) = webbrowser::open(url) {
-            eprintln!("{}", line(http::report(Warning::BrowserOpen(err))));
+            warn(Warning::BrowserOpen(err));
         }
         if let Err(err) = io::stdout().flush() {
-            eprintln!("{}", line(http::report(Warning::ShowAddress(err))));
+            warn(Warning::ShowAddress(err));
         }
     })?;
     println!(

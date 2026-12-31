@@ -5,6 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::config::{SIGN_IN_HINT, TOKEN_VAR, sign_in_hint};
+use crate::http;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -148,6 +149,11 @@ impl UserFailure for Warning {}
 /// The line a user reads on a failure: the program name, then the message.
 pub fn line(message: impl Display) -> String {
     format!("fideslayer: {message}")
+}
+
+/// Print a warning to stderr. The command goes on after it.
+pub fn warn(warning: Warning) {
+    eprintln!("{}", line(http::report(warning)));
 }
 
 impl Error {

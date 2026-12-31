@@ -14,7 +14,7 @@ use url::Url;
 
 use crate::account::token::{self, Session};
 use crate::config::Config;
-use crate::error::{Error, Warning, line};
+use crate::error::{Error, Warning, warn};
 use crate::http;
 
 const CALLBACK_WAIT: Duration = Duration::from_secs(300);
@@ -98,7 +98,7 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
         ),
     };
     if let Err(err) = respond(&mut stream, status, &body) {
-        eprintln!("{}", line(http::report(Warning::ShowResult(err))));
+        warn(Warning::ShowResult(err));
     }
     result
 }
@@ -211,7 +211,7 @@ fn wait_for_callback(
                 Ok(Some(found)) => return Ok(Some(found)),
                 Ok(None) => {}
                 // One bad connection must not end the sign-in.
-                Err(err) => eprintln!("{}", line(http::report(Warning::ReadCall(err)))),
+                Err(err) => warn(Warning::ReadCall(err)),
             },
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if Instant::now() >= deadline {
@@ -236,7 +236,7 @@ fn answer(mut stream: TcpStream) -> io::Result<Option<(HashMap<String, String>, 
         None => {
             // A failed answer must not end the wait for the callback.
             if let Err(err) = respond(&mut stream, "404 Not Found", "not found\n") {
-                eprintln!("{}", line(http::report(Warning::AnswerCall(err))));
+                warn(Warning::AnswerCall(err));
             }
             Ok(None)
         }
