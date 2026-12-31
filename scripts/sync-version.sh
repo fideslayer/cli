@@ -7,8 +7,8 @@ set -eu
 run=$(date -u +%Y%m%dT%H%M%SZ)-$$
 sync='then run "sh scripts/sync-version.sh" again'
 again=$sync
-# A failed bump can leave a new version in package.json, and a second bump would add to it.
-[ "${1:-}" != --bump ] || again='then run "git checkout -- package.json .changeset" and "npm run version-packages"'
+# A failed bump can leave a new version and changelog section, and a second bump would add to them.
+[ "${1:-}" != --bump ] || again='then remove the new section of CHANGELOG.md if there is one, and run "git checkout -- package.json .changeset" and "npm run version-packages"'
 
 fail() {
   printf 'sync-version: %s [run %s]\n' "$1" "$run" >&2

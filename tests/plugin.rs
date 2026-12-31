@@ -248,6 +248,7 @@ fn failed_bump(dir: &Path, changeset: &str) -> String {
         stderr.contains("git checkout -- package.json .changeset"),
         "{stderr}"
     );
+    assert!(stderr.contains("new section of CHANGELOG.md"), "{stderr}");
     assert!(stderr.contains("npm run version-packages"), "{stderr}");
     stderr
 }
