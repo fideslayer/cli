@@ -85,6 +85,11 @@ pub enum Error {
     CallFailed(#[source] ureq::Error),
     #[error("cannot read FidesLayer's answer (HTTP {status}); try again")]
     ReadAnswer { status: u16, source: ureq::Error },
+    #[error("FidesLayer's answer (HTTP {status}) is not valid JSON; try again in a minute")]
+    AnswerNotJson {
+        status: u16,
+        source: serde_json::Error,
+    },
     #[error("cannot copy FidesLayer's answer to the output; it is not complete")]
     CopyAnswer(#[source] io::Error),
     #[error("an id cannot be empty, `.` or `..`; give the full id")]
