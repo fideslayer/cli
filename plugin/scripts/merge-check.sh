@@ -4,18 +4,20 @@
 # container, so `fideslayer hook install` cannot be used there.
 # `merge-check.sh install` runs at session start and only gets the binary.
 #
-# The FL-PLUGIN codes. One line per code: the cause, then the next step.
-# "Report it" means: open an issue at https://github.com/fideslayer/cli/issues
-# with the code, the run value, the status and the error output.
-# FL-PLUGIN-HOME: HOME is not set. Set HOME to your home folder. Start a new session.
-# FL-PLUGIN-MACHINE: No binary exists for this machine. Use Linux x86_64 or macOS. On Windows, turn off the plugin and use install.ps1.
-# FL-PLUGIN-FOLDER: A folder for the binary cannot be created. Fix the cause in the message. Retry.
-# FL-PLUGIN-RELEASE: The release does not have the binary. This is our fault. Report it.
-# FL-PLUGIN-DOWNLOAD: curl failed, for example on network, disk, certificate or server. Fix the cause that curl printed. Retry.
-# FL-PLUGIN-CHECKSUM: The checksum step failed. Start a new session. If it fails again, report it.
-# FL-PLUGIN-INSTALL: The binary cannot be installed. Fix the cause in the message. Retry.
-# FL-PLUGIN-LINK: The link ~/.fideslayer/fideslayer cannot be made. Fix the cause in the message. Retry.
-# FL-PLUGIN-CHECK: The merge check ended with a status that is not 0. Read the merge-hook message. Fix the call it names. If it names none, report it.
+# The FL-PLUGIN codes. The printed message of each code gives its cause and next
+# step. Report it at https://github.com/fideslayer/cli/issues with that message.
+# FL-PLUGIN-HOME
+# FL-PLUGIN-MACHINE
+# FL-PLUGIN-FOLDER
+# FL-PLUGIN-RELEASE
+# FL-PLUGIN-DOWNLOAD
+# FL-PLUGIN-CHECKSUM
+# FL-PLUGIN-INSTALL
+# FL-PLUGIN-LINK
+# FL-PLUGIN-CHECK
+# FL-PLUGIN-INPUT
+# FL-PLUGIN-CLEANUP
+# FL-PLUGIN-SHA-TOOL
 set -u
 
 version=v0.3.0

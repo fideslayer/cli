@@ -156,10 +156,8 @@ fn the_error_catalog_lists_the_codes_of_the_script() {
         text.split(|c: char| {
             !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_' || c == '-')
         })
-        .filter(|word| {
-            word.strip_prefix("FL-PLUGIN-")
-                .is_some_and(|suffix| !suffix.is_empty())
-        })
+        // A bare prefix is a built code, such as FL-PLUGIN-$x: keep it, so it fails.
+        .filter(|word| word.starts_with("FL-PLUGIN-"))
         .collect()
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -167,16 +165,15 @@ fn the_error_catalog_lists_the_codes_of_the_script() {
     let (comments, code): (Vec<&str>, Vec<&str>) = script
         .lines()
         .partition(|line| line.trim_start().starts_with('#'));
-    let listed = comments
+    // A list, not a set, so a duplicate catalog line fails.
+    let mut listed: Vec<&str> = comments
         .iter()
-        .filter_map(|line| {
-            line.strip_prefix("# FL-PLUGIN-")
-                .and(line.split(':').next())
-        })
-        .flat_map(codes)
-        .collect::<std::collections::BTreeSet<_>>();
+        .filter_map(|line| line.strip_prefix("# "))
+        .filter(|line| line.starts_with("FL-PLUGIN-"))
+        .collect();
+    listed.sort_unstable();
     let code = code.join("\n");
-    assert_eq!(codes(&code), listed);
+    assert_eq!(Vec::from_iter(codes(&code)), listed);
 }
 
 #[test]
