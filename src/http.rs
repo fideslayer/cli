@@ -8,7 +8,7 @@ use ureq::Body;
 use ureq::http::{Request, Response};
 use ureq::tls::{RootCerts, TlsConfig};
 
-use crate::error::Error;
+use crate::error::{Error, UserFailure};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// API commands also move artifacts and workspace exports.
@@ -36,7 +36,7 @@ fn traceparent() -> Result<String, Error> {
 
 /// The text of an error for the user, with a trace code. An API answer's
 /// trace code wins; without random bytes, the cause takes the code's place.
-pub fn report(err: impl Into<anyhow::Error>) -> String {
+pub fn report(err: impl UserFailure) -> String {
     let err = err.into(); // Its `{:#}` adds each source.
     let trace = match err.downcast_ref() {
         Some(Error::Api {

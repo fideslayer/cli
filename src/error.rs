@@ -133,6 +133,18 @@ pub enum Warning {
     OldRemove { path: PathBuf, err: io::Error },
 }
 
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// What `http::report` accepts: this crate's own `Error` and `Warning` only.
+pub trait UserFailure: Into<anyhow::Error> + sealed::Sealed {}
+
+impl sealed::Sealed for Error {}
+impl UserFailure for Error {}
+impl sealed::Sealed for Warning {}
+impl UserFailure for Warning {}
+
 /// The line a user reads on a failure: the program name, then the message.
 pub fn line(message: impl Display) -> String {
     format!("fideslayer: {message}")
