@@ -1,8 +1,11 @@
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -37,6 +40,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: true
+          ref: ${{ inputs.tag }}
       - name: Add the target
         run: rustup target add ${{ matrix.target }}
       - run: cargo build --release --locked --target ${{ matrix.target }}
@@ -71,8 +75,24 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Create the GitHub release
+      - name: Upload the assets and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "${GITHUB_REF_NAME}" dist/* --title "${GITHUB_REF_NAME}" --generate-notes
+          TAG: ${{ inputs.tag }}
+        run: |
+          trap 'echo "::error::Publish release $TAG failed: exit $? from \"$BASH_COMMAND\". The release can still be a draft with assets missing, and crates.io gets this version only after this job passes. For a transient cause, use Re-run failed jobs (not Re-run all jobs). A re-run uses the same tag and workflow, so a code or workflow fix needs a new version. (run $GITHUB_RUN_ID)"' ERR
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+          if [ "$draft" != true ]; then
+            # Never replace published assets. With all of them present, pass, so crates.io still gets the version.
+            names=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            for file in dist/*; do
+              grep -qxF "${file##*/}" <<<"$names" || {
+                echo "::error::Release $TAG is published without ${file##*/}, and its assets are not replaced, so crates.io does not get this version. Release a new version. (run $GITHUB_RUN_ID)"
+                exit 1
+              }
+            done
+            exit 0
+          fi
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --draft=false --latest

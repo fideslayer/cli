@@ -1,0 +1,70 @@
+name: Release Please
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+
+  # A tag made with GITHUB_TOKEN starts no workflow, and crates.io trusted publishing checks this file name.
+  build:
+    needs: release-please
+    # A release can exist when a later step of release-please fails.
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+
+  # crates.io keeps a version for ever, so publish only after the binaries are out.
+  publish:
+    needs: [release-please, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets: inherit
+    permissions:
+      contents: read
+      id-token: write
+
+  report:
+    needs: [release-please, build, publish]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          RELEASE_PLEASE: ${{ needs.release-please.result }}
+          BUILD: ${{ needs.build.result }}
+          PUBLISH: ${{ needs.publish.result }}
+        run: |
+          failed="Release run $GITHUB_RUN_ID failed (release-please: $RELEASE_PLEASE, build: $BUILD, publish: $PUBLISH, tag: ${TAG:-none})."
+          if [ -z "$TAG" ]; then
+            echo "::error::$failed release-please reported no release. Read its log, fix the cause, then use Re-run failed jobs. A re-run does not build a draft release that already exists for the new version: delete the draft and its tag, set the label 'autorelease: pending' on the merged release pull request, then use Re-run all jobs."
+          else
+            echo "::error::$failed For a transient cause, use Re-run failed jobs. A re-run uses the same tag and workflow, so a code or workflow fix needs a new version."
+          fi

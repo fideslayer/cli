@@ -5,6 +5,11 @@ on:
     types: [opened, edited, synchronize, reopened]
   workflow_call:
 
+concurrency:
+  # A fixed name: in a called workflow, github.workflow is the caller's name.
+  group: pr-title-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
