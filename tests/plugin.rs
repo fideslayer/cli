@@ -95,6 +95,46 @@ fn a_failed_download_denies_the_merge() {
 }
 
 #[test]
+fn a_block_prints_the_next_step_of_the_catalog() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let catalog = std::fs::read_to_string(root.join("plugin/errors.txt")).unwrap();
+    let line = |code: &str| {
+        let prefix = format!("{code}: ");
+        catalog
+            .lines()
+            .find_map(|line| line.strip_prefix(&prefix))
+            .unwrap()
+            .to_owned()
+    };
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+
+    let out = Plugin::new().stdout(input, true);
+    let next = line("FL-PLUGIN-RELEASE");
+    assert!(
+        out.contains(&format!("(FL-PLUGIN-RELEASE) {next} [run ")),
+        "{out}"
+    );
+
+    let plugin = Plugin::new();
+    let bin = plugin
+        .home
+        .path()
+        .join(concat!(".fideslayer/plugin/v", env!("CARGO_PKG_VERSION")));
+    std::fs::create_dir_all(&bin).unwrap();
+    let bin = bin.join("fideslayer");
+    std::fs::write(&bin, "#!/bin/sh\ncat >/dev/null; exit 2\n").unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = plugin.run(input, &[], false);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    let next = line("FL-PLUGIN-CHECK");
+    assert!(
+        err.contains(&format!("(FL-PLUGIN-CHECK) {next} [run ")),
+        "{err}"
+    );
+}
+
+#[test]
 fn session_start_links_the_binary() {
     let plugin = Plugin::new();
     assert!(plugin.run("", &["install"], false).status.success());

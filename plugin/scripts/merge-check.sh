@@ -11,11 +11,18 @@ mode=${1:-check}
 input=
 run=$(date -u +%Y%m%dT%H%M%SZ)-$$
 
+# The next step of a code. errors.txt is its only home. Without the file the
+# message still names the code, so the block stays.
+next_step() {
+  sed -n "s/^$1: / /p" "${0%/*}/../errors.txt" 2>/dev/null
+}
+
 # Block the merge: a check that cannot run must not pass. At session start
 # there is nothing to block, so only say it. Quotes, backslashes and line
 # breaks are removed, so the text needs no JSON escaping.
 deny() {
-  why=$(printf '%s' "$1 [run $run]" | tr '\n\t' '  ' | tr -d '"\\')
+  code=${1##*\(}
+  why=$(printf '%s' "$1$(next_step "${code%\)}") [run $run]" | tr '\n\t' '  ' | tr -d '"\\')
   if [ "$mode" = install ]; then
     printf 'FidesLayer: %s\n' "$why" >&2
     exit 1
@@ -85,6 +92,6 @@ printf '%s' "$input" | "$bin" merge check
 status=$?
 # 2 blocks. Any other failure of the check must block too.
 [ "$status" -eq 0 ] || {
-  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked (FL-PLUGIN-CHECK) [run %s]\n' "$status" "$run" >&2
+  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked (FL-PLUGIN-CHECK)%s [run %s]\n' "$status" "$(next_step FL-PLUGIN-CHECK)" "$run" >&2
   exit 2
 }
