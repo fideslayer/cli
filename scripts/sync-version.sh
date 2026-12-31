@@ -13,7 +13,7 @@ fail() {
 
 cd "$(dirname "$0")/.." || fail "cannot open the repository folder. Check its permissions, $again"
 
-# Only a value that starts with a digit counts: the script key also says "version".
+# Only a value that starts with a digit counts.
 [ -r package.json ] || fail "package.json: file is missing or not readable. Restore it, $again"
 found=$(awk '/^ *"version": *"[0-9]/ { n++ } END { print n + 0 }' package.json) || fail "package.json: awk could not read it. Fix the error above, $again"
 [ "$found" -eq 1 ] || fail "package.json: need one version that starts with a digit, found $found. Correct the file, $again"
