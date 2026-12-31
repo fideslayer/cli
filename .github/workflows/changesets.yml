@@ -27,6 +27,8 @@ jobs:
         # Inline check, not dorny/paths-filter: that action is not allowed here.
         run: |
           trap 'echo "::error::Require changeset failed: exit $? from \"$BASH_COMMAND\" at line $LINENO. Re-run the job; if it fails again, open an issue with this run id. (run $GITHUB_RUN_ID)"' ERR
+          # Without this, git quotes a non-ASCII changeset name and the patterns below miss it.
+          git config core.quotePath false
           base="refs/remotes/origin/$GITHUB_BASE_REF"
           git fetch --no-tags origin "+refs/heads/$GITHUB_BASE_REF:$base"
           changed=$(git diff --name-only "$base...HEAD")
