@@ -147,9 +147,10 @@ fn read_in(dir: &Path, file: &str) -> String {
     std::fs::read_to_string(dir.join(file)).unwrap()
 }
 
-fn run_sync(dir: &Path) -> Output {
+fn run_sync(dir: &Path, args: &[&str]) -> Output {
     Command::new("sh")
         .arg("scripts/sync-version.sh")
+        .args(args)
         .current_dir(dir)
         .output()
         .unwrap()
@@ -175,7 +176,7 @@ fn sync_script_sets_the_version_in_every_file() {
         ),
         before[3].replacen(&format!("\nversion=v{old}\n"), "\nversion=v9.8.7\n", 1),
     ];
-    let out = run_sync(dir);
+    let out = run_sync(dir, &[]);
     assert!(
         out.status.success(),
         "{}",
@@ -206,9 +207,23 @@ fn sync_script_changes_nothing_when_a_version_line_is_missing() {
     assert_ne!(lock, without);
     std::fs::write(dir.join("Cargo.lock"), &without).unwrap();
     let before = TARGETS.map(|file| read_in(dir, file));
-    let out = run_sync(dir);
+    let out = run_sync(dir, &[]);
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("Cargo.lock"), "{stderr}");
+    assert_eq!(TARGETS.map(|file| read_in(dir, file)), before);
+}
+
+#[test]
+fn sync_script_tells_the_next_step_when_the_bump_fails() {
+    let dir = sync_copy(env!("CARGO_PKG_VERSION"));
+    let dir = dir.path();
+    let before = TARGETS.map(|file| read_in(dir, file));
+    // The copy has no node_modules, so the changeset command is not found.
+    let out = run_sync(dir, &["--bump"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("npm install --no-package-lock"), "{stderr}");
+    assert!(stderr.contains("[run "), "{stderr}");
     assert_eq!(TARGETS.map(|file| read_in(dir, file)), before);
 }

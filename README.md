@@ -241,7 +241,7 @@ npm install --no-package-lock
 npx changeset
 ```
 
-Pick `fideslayer-cli` and the bump. For a change with no release note, run
+Pick the bump. For a change with no release note, run
 `npx changeset add --empty` instead.
 
 ### Make a release

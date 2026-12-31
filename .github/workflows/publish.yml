@@ -42,7 +42,7 @@ jobs:
         run: |
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match crate version $version. Run 'npm run version-packages', merge that pull request, then push the tag that matches. Run id: $GITHUB_RUN_ID." >&2
+            echo "Tag $GITHUB_REF_NAME does not match crate version $version. If the crate version is right, push the tag v$version. If it is wrong, make a release pull request as README.md 'Make a release' tells, merge it, then push its tag. Run id: $GITHUB_RUN_ID." >&2
             exit 1
           fi
       - name: Publish to crates.io

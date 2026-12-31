@@ -1,6 +1,7 @@
 #!/bin/sh
 # shellcheck disable=SC2016 # awk programs use $0, not shell variables.
 # Copies the version of package.json to the four files that hold it.
+# With --bump, it first runs "changeset version". "npm run version-packages" does this.
 set -eu
 
 run=$(date -u +%Y%m%dT%H%M%SZ)-$$
@@ -12,6 +13,10 @@ fail() {
 }
 
 cd "$(dirname "$0")/.." || fail "cannot open the repository folder. Check its permissions, $again"
+
+if [ "${1:-}" = --bump ]; then
+  changeset version || fail 'changeset version failed. Read the error above. If the command is not found, run "npm install --no-package-lock". If there is no unreleased changeset, add one with "npx changeset". Then run "npm run version-packages" again'
+fi
 
 # Only a value that starts with a digit counts.
 [ -r package.json ] || fail "package.json: file is missing or not readable. Restore it, $again"
