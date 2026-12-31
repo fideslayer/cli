@@ -365,6 +365,7 @@ dependencies = [
  "clap",
  "getrandom 0.3.4",
  "merge-hook",
+ "polyhook",
  "serde",
  "serde_json",
  "sha2",

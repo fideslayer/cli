@@ -1,5 +1,6 @@
 //! `fideslayer`: `hook install`, `merge check` and the generated API commands.
 
+use std::io::Write;
 use std::process::ExitCode;
 
 use clap::Command;
@@ -8,7 +9,6 @@ use fideslayer::commands::{hook, merge};
 use fideslayer::config::Config;
 use fideslayer::error::Error;
 use fideslayer::http;
-use serde_json::json;
 
 fn cli() -> Command {
     let group = |name: &'static str, about: &'static str, command: Command| {
@@ -65,13 +65,20 @@ fn merge_check() -> ExitCode {
         // The hook must never fail open: a broken setup blocks the merge.
         Err(err) => {
             let reason = format!("fideslayer: {}", http::report(err));
-            let decision = json!({ "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
-            }});
-            println!("{decision}");
-            ExitCode::SUCCESS
+            // The event is fixed: the answer format depends on the caller only.
+            let fixed = br#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{}}"#;
+            let mut stdout = std::io::stdout();
+            let answered = polyhook::read_from(&mut &fixed[..])
+                .is_ok_and(|event| event.caller == polyhook::CallerKind::ClaudeCode)
+                && polyhook::respond_to(&mut stdout, &polyhook::HookResponse::block(&reason))
+                    .is_ok()
+                && stdout.flush().is_ok();
+            if answered {
+                ExitCode::SUCCESS
+            } else {
+                let _ = writeln!(std::io::stderr(), "{reason}");
+                ExitCode::from(2)
+            }
         }
     }
 }
