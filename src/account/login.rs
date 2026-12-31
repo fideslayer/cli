@@ -96,7 +96,7 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
         Err(err) => (
             "400 Bad Request",
             "text/html; charset=utf-8",
-            failure_page(err, http::run_trace().ok()),
+            failure_page(err, http::run_trace()),
         ),
     };
     if let Err(err) = respond(&mut stream, status, kind, &body) {
@@ -160,41 +160,22 @@ fn finish(
     }
 }
 
-/// The browser page of a failed sign-in. It shows no error text; the cause
-/// goes to the browser console, and the full error stays on the terminal.
-fn failure_page(err: &Error, trace: Option<&str>) -> String {
-    let cause = page_cause(err);
-    let (shown, logged) = match trace {
-        Some(trace) => (
-            format!("Trace code: {}", escape(trace)),
-            format!("{cause} (trace code: {trace})"),
-        ),
-        None => (
-            "There is no trace code: the random bytes could not be read.".to_owned(),
-            format!("{cause} (no trace code)"),
-        ),
-    };
+/// The browser page of a failed sign-in. It shows a short, safe cause; the
+/// full error stays on the terminal.
+fn failure_page(err: &Error, trace: &str) -> String {
+    let cause = err.safe_cause();
     format!(
-        "<!doctype html>\n<meta charset=\"utf-8\">\n<title>FidesLayer sign-in failed</title>\n\
-         <p>Sorry, the FidesLayer sign-in failed.</p>\n<p>{shown}</p>\n\
-         <p>Next step: read the terminal for the cause, then try again.</p>\n\
+        "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <title>FidesLayer sign-in failed</title>\n\
+         <h1>Sorry, the FidesLayer sign-in failed.</h1>\n\
+         <p>Even good keys stick sometimes. The next try is a fresh one.</p>\n\
+         <p>Cause: {}</p>\n<p>Trace code: {trace}</p>\n\
+         <p>Next step: read the terminal for the details, then try again.</p>\n\
          <script>console.error({});</script>\n",
-        js(&format!("sign-in failed: {logged}"))
+        escape(&cause),
+        js(&format!("sign-in failed: {cause} (trace code: {trace})"))
     )
-}
-
-/// A short cause that holds no path, no OS text and no server text.
-fn page_cause(err: &Error) -> String {
-    match err {
-        Error::SignInHttp { step, status, .. } => format!("{step} returned HTTP {status}"),
-        Error::SignInRefused(_) => "sign-in was refused".to_owned(),
-        Error::File { action, .. } => format!("cannot {action}"),
-        Error::BadSignIn { .. } | Error::FileNotJson { .. } => {
-            "a local file is not valid".to_owned()
-        }
-        Error::SignInTimedOut | Error::StateMismatch | Error::NoCode => err.to_string(),
-        _ => "the sign-in could not finish".to_owned(),
-    }
 }
 
 fn escape(text: &str) -> String {
@@ -325,7 +306,7 @@ mod tests {
     #[test]
     fn the_failure_page_shows_no_value_or_path_but_the_trace_code() {
         let trace = "0123abcd";
-        let refused = failure_page(&Error::SignInRefused("</script><b>".into()), Some(trace));
+        let refused = failure_page(&Error::SignInRefused("</script><b>".into()), trace);
         assert!(!refused.contains("</script><b>"), "{refused}");
         assert!(refused.contains(trace), "{refused}");
         let file = Error::File {
@@ -333,7 +314,7 @@ mod tests {
             path: "/secret/dir/auth.json".into(),
             source: io::Error::other("disk"),
         };
-        let page = failure_page(&file, Some(trace));
+        let page = failure_page(&file, trace);
         assert!(!page.contains("/secret/dir/auth.json"), "{page}");
         assert!(page.contains(trace), "{page}");
     }

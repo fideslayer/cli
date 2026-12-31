@@ -154,7 +154,15 @@ fn a_failed_exchange_is_shown_in_the_tab_not_as_complete() {
     let text = tab.recv().unwrap();
     assert!(!text.contains("complete"), "{text}");
     assert!(text.contains("sign-in failed"), "{text}");
-    assert!(text.contains("HTTP 400"), "{text}");
+    for part in [
+        "<html lang=\"en\">",
+        "name=\"viewport\"",
+        "<h1>Sorry,",
+        "<p>Cause: token exchange returned HTTP 400</p>",
+        "<p>Trace code: ",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
     assert!(text.contains("console.error"), "{text}");
     assert!(!text.contains("bad verifier"), "{text}");
     assert!(!text.contains("secret-token"), "{text}");

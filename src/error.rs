@@ -7,6 +7,17 @@ use std::path::{Path, PathBuf};
 use crate::config::{SIGN_IN_HINT, TOKEN_VAR, sign_in_hint};
 use crate::http;
 
+// The parts of a message that the browser page also shows: see `safe_cause`.
+const REFUSED: &str = "sign-in was refused";
+
+fn cannot(action: &str) -> String {
+    format!("cannot {action}")
+}
+
+fn answered(step: &str, status: &u16) -> String {
+    format!("{step} returned HTTP {status}")
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0} is not set; set it to your home folder")]
@@ -25,7 +36,11 @@ pub enum Error {
     /// Holds no source: it could quote a token.
     #[error("{} does not hold a sign-in, {hint}", path.display())]
     BadSignIn { path: PathBuf, hint: &'static str },
-    #[error("cannot {action} {}; check your rights to it and the free disk space", path.display())]
+    #[error(
+        "{} {}; check your rights to it and the free disk space",
+        cannot(.action),
+        path.display()
+    )]
     File {
         action: &'static str,
         path: PathBuf,
@@ -54,7 +69,7 @@ pub enum Error {
         part: &'static str,
         kind: &'static str,
     },
-    #[error("{step} returned HTTP {status}{detail}; try again in a minute")]
+    #[error("{}{detail}; try again in a minute", answered(.step, .status))]
     SignInHttp {
         step: &'static str,
         status: u16,
@@ -69,7 +84,7 @@ pub enum Error {
     Callback(#[source] io::Error),
     #[error("sign-in timed out, {}", SIGN_IN_HINT)]
     SignInTimedOut,
-    #[error("sign-in was refused ({0}), {hint}", hint = SIGN_IN_HINT)]
+    #[error("{refused} ({0}), {hint}", refused = REFUSED, hint = SIGN_IN_HINT)]
     SignInRefused(String),
     #[error("sign-in state did not match, {}", SIGN_IN_HINT)]
     StateMismatch,
@@ -169,6 +184,46 @@ impl Error {
             action,
             path,
             source,
+        }
+    }
+
+    /// A short cause for the browser page. It holds no source, no path, no OS
+    /// text and no server text.
+    pub(crate) fn safe_cause(&self) -> String {
+        match self {
+            Self::SignInHttp { step, status, .. } => answered(step, status),
+            Self::SignInRefused(_) => REFUSED.to_owned(),
+            Self::File { action, .. } => cannot(action),
+            Self::BadSignIn { .. } | Self::FileNotJson { .. } | Self::BadSettings { .. } => {
+                "a local file is not valid".to_owned()
+            }
+            Self::OldProgram { .. } | Self::NoRandom(_) => {
+                "the sign-in could not finish".to_owned()
+            }
+            Self::Api { status, .. } => status.to_string(),
+            // The message of each of these is safe as it is.
+            Self::NoHome(_)
+            | Self::NoProgramPath(_)
+            | Self::TokenNotText
+            | Self::SignedOut(_)
+            | Self::SignInExpired(_)
+            | Self::RenewFailed { .. }
+            | Self::MissingInAnswer(_)
+            | Self::BadSignInAddress(_)
+            | Self::Callback(_)
+            | Self::SignInTimedOut
+            | Self::StateMismatch
+            | Self::NoCode
+            | Self::BadRequest(_)
+            | Self::TimedOut(_)
+            | Self::Unreachable(_)
+            | Self::CallFailed(_)
+            | Self::ReadAnswer { .. }
+            | Self::AnswerNotJson { .. }
+            | Self::CopyAnswer(_)
+            | Self::BadId
+            | Self::BodyNotJson(_)
+            | Self::ApiNoReason(_) => self.to_string(),
         }
     }
 }
