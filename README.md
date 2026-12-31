@@ -174,7 +174,7 @@ expired token, a session without `gh`, and a network that does not allow
 repositories, so it then allows the merge and shows a warning. Make
 `FidesLayer / validation` a required check to enforce approval.
 
-At session start, and again on a merge command if that failed, the plugin
+At session start, and again on each tool call while it is missing, the plugin
 downloads this repository's release binary and checks it against the release
 checksum. The download needs `github.com` and
 `release-assets.githubusercontent.com`.

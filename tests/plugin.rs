@@ -6,6 +6,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use serde_json::json;
+
 /// Writes a binary that prints `checked`, then its checksum.
 const CURL: &str = r#"#!/bin/sh
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
@@ -65,12 +67,77 @@ impl Plugin {
         assert!(out.status.success());
         String::from_utf8(out.stdout).unwrap()
     }
+
+    /// Where the script looks for the binary, as the script's version pins it.
+    fn binary(&self) -> PathBuf {
+        self.home.path().join(format!(
+            ".fideslayer/plugin/v{}/fideslayer",
+            env!("CARGO_PKG_VERSION")
+        ))
+    }
+
+    /// Puts the real CLI where the script would download it.
+    fn with_cli(self) -> Self {
+        std::fs::create_dir_all(self.binary().parent().unwrap()).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_fideslayer"), self.binary()).unwrap();
+        self
+    }
 }
 
 #[test]
-fn a_call_that_merges_nothing_needs_no_binary() {
+fn a_call_that_merges_nothing_passes_without_a_binary() {
     let input = r#"{"cwd":"/gh-pr-merge-hook","tool_name":"Bash","tool_input":{"command":"ls"}}"#;
     assert_eq!(Plugin::new().stdout(input, true), "");
+}
+
+#[test]
+fn the_cli_denies_a_merge_the_script_used_to_pass() {
+    let plugin = Plugin::new().with_cli();
+    let state = plugin.home.path().join(".fideslayer");
+    std::fs::write(state.join("tracked.json"), r#"{"acme/api": 42}"#).unwrap();
+    // A fake `gh` in the home folder, first on PATH, so nothing goes online.
+    // Without a sign-in the CLI blocks the merge of a tracked repository.
+    let gh = plugin.home.path().join("gh");
+    std::fs::write(
+        &gh,
+        "#!/bin/sh\ncase \"$1\" in\n  pr) echo '{\"headRefOid\":\"abc123def456789\",\"url\":\"https://github.com/acme/api/pull/5\"}' ;;\n  api) echo '{\"id\":42}' ;;\n  *) exit 1 ;;\nesac\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let input = json!({
+        "cwd": plugin.home.path(),
+        "tool_name": "Bash",
+        "tool_input": { "command": "gh pr me\"\"rge 1" },
+    })
+    .to_string();
+    let out = plugin.stdout(&input, false);
+    assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
+    assert!(out.contains("signed out"), "{out}");
+}
+
+#[test]
+fn the_cli_passes_a_call_that_merges_nothing_in_silence() {
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"ls"}}"#;
+    assert_eq!(Plugin::new().with_cli().stdout(input, false), "");
+}
+
+#[test]
+fn a_binary_that_cannot_start_blocks_only_a_merge() {
+    let plugin = Plugin::new();
+    std::fs::create_dir_all(plugin.binary().parent().unwrap()).unwrap();
+    std::fs::write(plugin.binary(), "#!/nonexistent/interpreter\n").unwrap();
+    std::fs::set_permissions(plugin.binary(), std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let merge = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let out = plugin.run(merge, &[], false);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("FL-PLUGIN-CHECK"));
+
+    let other = r#"{"tool_name":"Bash","tool_input":{"command":"ls"}}"#;
+    let out = plugin.run(other, &[], false);
+    assert!(out.status.success());
+    assert!(out.stdout.is_empty());
 }
 
 #[test]
