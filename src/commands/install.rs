@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use crate::config::Config;
-use crate::error::{Error, Warning, warn};
+use crate::error::{Error, FileAction, Warning, warn};
 use crate::store;
 
 /// The subcommand the hook runs. Its arguments are fixed by this crate.
@@ -29,16 +29,16 @@ pub fn install(config: &Config, exe: &Path) -> Result<PathBuf, Error> {
         dir_builder.mode(0o700);
         dir_builder
             .create(&config.state_dir)
-            .map_err(Error::file("create", &config.state_dir))?;
+            .map_err(Error::file(FileAction::Create, &config.state_dir))?;
         let tmp = config
             .state_dir
             .join(format!("fideslayer.{}.tmp", std::process::id()));
-        fs::copy(exe, &tmp).map_err(Error::file("write", &tmp))?;
+        fs::copy(exe, &tmp).map_err(Error::file(FileAction::Write, &tmp))?;
         replace_binary(&tmp, &dst)?;
     }
     #[cfg(unix)]
     fs::set_permissions(&dst, fs::Permissions::from_mode(0o755))
-        .map_err(Error::file("set the mode of", &dst))?;
+        .map_err(Error::file(FileAction::SetMode, &dst))?;
 
     let path = config.settings_path();
     let mut settings = store::read_settings(&path)?;
@@ -58,7 +58,7 @@ pub fn install(config: &Config, exe: &Path) -> Result<PathBuf, Error> {
 fn replace_binary(tmp: &Path, dst: &Path) -> Result<(), Error> {
     if !cfg!(windows) {
         // Rename over the target: an overwrite in place keeps the old signature on macOS.
-        fs::rename(tmp, dst).map_err(Error::file("replace", dst))?;
+        fs::rename(tmp, dst).map_err(Error::file(FileAction::Replace, dst))?;
         return Ok(());
     }
     let mut old = dst.as_os_str().to_owned();
@@ -67,7 +67,7 @@ fn replace_binary(tmp: &Path, dst: &Path) -> Result<(), Error> {
     remove_old(&old);
     let moved = dst.exists();
     if moved {
-        fs::rename(dst, &old).map_err(Error::file("replace", dst))?;
+        fs::rename(dst, &old).map_err(Error::file(FileAction::Replace, dst))?;
     }
     if let Err(source) = fs::rename(tmp, dst) {
         if moved && let Err(restore) = fs::rename(&old, dst) {
@@ -78,7 +78,7 @@ fn replace_binary(tmp: &Path, dst: &Path) -> Result<(), Error> {
                 source,
             });
         }
-        return Err(Error::file("replace", dst)(source));
+        return Err(Error::file(FileAction::Replace, dst)(source));
     }
     remove_old(&old);
     Ok(())
