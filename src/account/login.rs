@@ -14,7 +14,7 @@ use url::Url;
 
 use crate::account::token::{self, Session};
 use crate::config::Config;
-use crate::error::{Error, Warning, warn};
+use crate::error::{Error, NOT_CALLBACK, Warning, warn};
 use crate::http;
 
 const CALLBACK_WAIT: Duration = Duration::from_secs(300);
@@ -264,7 +264,7 @@ fn answer(mut stream: TcpStream) -> io::Result<Option<(HashMap<String, String>, 
             let page = failure_page(
                 "This address is not the sign-in.",
                 "The sign-in is not lost. It still waits for you.",
-                "this port only waits for the sign-in callback",
+                NOT_CALLBACK,
                 "Finish the sign-in in the browser. The command still waits.",
                 http::run_trace(),
             );

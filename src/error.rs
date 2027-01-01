@@ -15,6 +15,7 @@ const NOT_JSON: &str = "a local file is not valid JSON";
 const OLD_PROGRAM: &str = "cannot replace the program, and cannot move the old one back";
 const NOT_ACCEPTED: &str = "FidesLayer did not accept the sign-in";
 const SERVER_FAULT: &str = "FidesLayer had a server error";
+pub(crate) const NOT_CALLBACK: &str = "this port only waits for the sign-in callback";
 const OTHER_SIGN_IN: &str = "the browser answer does not belong to this sign-in";
 const NOT_CONFIRMED: &str = "the browser did not confirm the sign-in";
 const INCOMPLETE: &str = "FidesLayer's answer was not complete";
@@ -186,7 +187,8 @@ pub enum Warning {
     ReadCall(io::Error),
     /// A call that is not the sign-in callback got a 404 page.
     #[error(
-        "this port only waits for the sign-in callback; a call to another address got 404; finish the sign-in in the browser"
+        "{not_callback}; a call to another address got 404; finish the sign-in in the browser",
+        not_callback = NOT_CALLBACK
     )]
     NotCallback,
     /// A call that is not the sign-in got no answer.
