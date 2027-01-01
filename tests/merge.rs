@@ -144,7 +144,7 @@ fn refresh_waits_for_the_lock_and_reuses_a_newer_sign_in() {
     // The other process finishes its refresh, then releases the lock.
     let newer = json!({ "client_id": "cid", "token_endpoint": format!("{}/token", fake.url),
                         "access_token": "newer", "refresh_token": "rt",
-                        "expires_at": fideslayer::account::token::now() + 3600.0 });
+                        "expires_at": fideslayer::account::token::now().unwrap() + 3600.0 });
     fideslayer::store::save_json(&auth, &newer, 0o600).unwrap();
     drop(lock);
 

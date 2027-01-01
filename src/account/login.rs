@@ -152,7 +152,7 @@ fn finish(
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_owned(),
-                expires_at: token::now()
+                expires_at: token::now()?
                     + exchange
                         .body
                         .get("expires_in")

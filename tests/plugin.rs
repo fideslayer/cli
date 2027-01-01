@@ -183,6 +183,26 @@ fn a_broken_cached_binary_says_how_to_recover() {
 }
 
 #[test]
+fn an_empty_cached_binary_is_fetched_again() {
+    let plugin = Plugin::new();
+    let dir = plugin
+        .home
+        .path()
+        .join(format!(".fideslayer/plugin/v{}", env!("CARGO_PKG_VERSION")));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bin = dir.join("fideslayer");
+    std::fs::write(&bin, "").unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let out = plugin.run(input, &[], true);
+    assert!(
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .contains(r#""permissionDecision":"deny""#)
+    );
+}
+
+#[test]
 fn a_check_that_blocks_names_the_run_without_a_recovery_step() {
     let plugin = Plugin::new();
     plugin.cache("case $1 in --version) exit 0 ;; esac\ncat >/dev/null\nexit 2");

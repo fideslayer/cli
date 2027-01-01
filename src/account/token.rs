@@ -20,11 +20,14 @@ pub struct Session {
     pub expires_at: f64,
 }
 
-pub fn now() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
+pub fn now() -> Result<f64, Error> {
+    clock(SystemTime::now())
+}
+
+fn clock(at: SystemTime) -> Result<f64, Error> {
+    at.duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
+        .map_err(Error::Clock)
 }
 
 /// The stored sign-in. No file reads as `None`.
@@ -52,7 +55,7 @@ pub fn access_token(config: &Config) -> Result<String, Error> {
         return Ok(token.clone());
     }
     let session = current(config)?;
-    if session.expires_at > now() + 60.0 {
+    if session.expires_at > now()? + 60.0 {
         return Ok(session.access_token);
     }
     // Parallel hooks must not refresh at once: the refresh token may rotate.
@@ -61,7 +64,7 @@ pub fn access_token(config: &Config) -> Result<String, Error> {
     lock.lock().map_err(Error::file(FileAction::Lock, &path))?;
     // Another process may have refreshed while this one waited for the lock.
     let session = current(config)?;
-    if session.expires_at > now() + 60.0 {
+    if session.expires_at > now()? + 60.0 {
         return Ok(session.access_token);
     }
     refresh(config, session)
@@ -77,6 +80,8 @@ fn refresh(config: &Config, mut session: Session) -> Result<String, Error> {
     if session.refresh_token.is_empty() {
         return Err(Error::SignInExpired(sign_in_hint()));
     }
+    // Read before the POST, so a clock error cannot lose a rotated refresh token.
+    let now = now()?;
     let reply = http::post_form(
         &session.token_endpoint,
         &[
@@ -102,7 +107,7 @@ fn refresh(config: &Config, mut session: Session) -> Result<String, Error> {
         .and_then(|v| v.as_f64())
         .unwrap_or(3600.0);
     session.access_token = access.clone();
-    session.expires_at = now() + lifetime;
+    session.expires_at = now + lifetime;
     save(config, &session)?;
     Ok(access)
 }
@@ -115,5 +120,16 @@ pub struct StoredSignIn {
 impl merge_hook::TokenSource for StoredSignIn {
     fn token(&self) -> Result<String, String> {
         access_token(&self.config).map_err(http::report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clock_before_1970_is_an_error() {
+        let before = UNIX_EPOCH - std::time::Duration::from_secs(1);
+        assert!(matches!(clock(before), Err(Error::Clock(_))));
     }
 }
