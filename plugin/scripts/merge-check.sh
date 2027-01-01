@@ -36,6 +36,13 @@ deny() {
   exit 0
 }
 
+# Run a probe with a 5 second limit. perl's alarm survives exec. macOS and
+# Linux both have perl, and without it the probe has no limit.
+# shortcut: no time limit without perl, add one if a machine without perl hangs
+bounded() {
+  if command -v perl >/dev/null 2>&1; then perl -e 'alarm 5; exec @ARGV' "$@"; else "$@"; fi
+}
+
 if [ "$mode" != install ]; then
   input=$(cat) || deny "cannot read the tool call from the hook input (FL-PLUGIN-INPUT). Try the call again."
   # Most tool calls merge nothing. They need no binary and no download. Only
@@ -100,7 +107,7 @@ status=$?
 # 2 blocks. Any other failure of the check must block too.
 [ "$status" -eq 0 ] || {
   # A working check that blocks has already said why.
-  [ "$status" -eq 2 ] && "$bin" --version >/dev/null 2>&1 && {
+  [ "$status" -eq 2 ] && bounded "$bin" --version >/dev/null 2>&1 && {
     printf 'FidesLayer: the merge check blocked this call (FL-PLUGIN-CHECK) [run %s]\n' "$run" >&2
     exit 2
   }
