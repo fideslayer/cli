@@ -205,11 +205,12 @@ impl Error {
             Self::SignInHttp { step, status, .. } => answered(step, status),
             Self::SignInRefused(_) => REFUSED.to_owned(),
             Self::File { action, .. } => file_cause(action),
-            Self::BadSignIn { .. } | Self::FileNotJson { .. } | Self::BadSettings { .. } => {
-                "a local file is not valid".to_owned()
-            }
+            Self::BadSignIn { .. } => "a local file does not hold a sign-in".to_owned(),
+            Self::FileNotJson { .. } => "a local file is not valid JSON".to_owned(),
             Self::NoRandom(_) => NO_RANDOM.to_owned(),
-            Self::OldProgram { .. } => "the sign-in could not finish".to_owned(),
+            Self::OldProgram { .. } => {
+                "cannot replace the program, and cannot move the old one back".to_owned()
+            }
             Self::Api { status, .. } => status.to_string(),
             // The message of each of these is safe as it is.
             Self::NoHome(_)
@@ -220,6 +221,7 @@ impl Error {
             | Self::RenewFailed { .. }
             | Self::MissingInAnswer(_)
             | Self::BadSignInAddress(_)
+            | Self::BadSettings { .. }
             | Self::Callback(_)
             | Self::SignInTimedOut
             | Self::StateMismatch
@@ -273,6 +275,31 @@ mod tests {
         assert!(
             err.to_string().contains(&gone.display().to_string()),
             "{err}"
+        );
+    }
+
+    #[test]
+    fn the_file_errors_have_their_own_causes() {
+        let path: PathBuf = "auth.json".into();
+        let not_json = Error::FileNotJson {
+            path: path.clone(),
+            source: serde_json::from_str::<u8>("x").unwrap_err(),
+        };
+        assert_eq!(not_json.safe_cause(), "a local file is not valid JSON");
+        let bad = Error::BadSignIn {
+            path,
+            hint: "log in again",
+        };
+        assert_eq!(bad.safe_cause(), "a local file does not hold a sign-in");
+        let old = Error::OldProgram {
+            old: "fideslayer.exe.old".into(),
+            dst: "fideslayer.exe".into(),
+            restore: io(),
+            source: io(),
+        };
+        assert_eq!(
+            old.safe_cause(),
+            "cannot replace the program, and cannot move the old one back"
         );
     }
 
