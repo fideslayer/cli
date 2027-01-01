@@ -10,6 +10,9 @@ use crate::http;
 // The parts of a message that the browser page also shows: see `safe_cause`.
 const REFUSED: &str = "sign-in was refused";
 const NO_RANDOM: &str = "cannot read random bytes on this computer";
+const BAD_SIGN_IN: &str = "a local file does not hold a sign-in";
+const NOT_JSON: &str = "a local file is not valid JSON";
+const OLD_PROGRAM: &str = "cannot replace the program, and cannot move the old one back";
 
 /// The cause of a file error. It names the kind of target, never the path.
 fn file_cause(action: &str) -> String {
@@ -40,7 +43,7 @@ pub enum Error {
     #[error("cannot renew the sign-in (HTTP {status}); try again in a minute")]
     RenewFailed { status: u16 },
     /// Holds no source: it could quote a token.
-    #[error("{} does not hold a sign-in, {hint}", path.display())]
+    #[error("{bad} ({}), {hint}", path.display(), bad = BAD_SIGN_IN)]
     BadSignIn { path: PathBuf, hint: &'static str },
     #[error(
         "{} ({}); check your rights to it and the free disk space",
@@ -53,9 +56,10 @@ pub enum Error {
         source: io::Error,
     },
     #[error(
-        "cannot replace the program, and cannot move the old one back ({restore}); rename {} to {}, then try again",
+        "{old_program} ({restore}); rename {} to {}, then try again",
         old.display(),
-        dst.display()
+        dst.display(),
+        old_program = OLD_PROGRAM
     )]
     OldProgram {
         old: PathBuf,
@@ -63,7 +67,7 @@ pub enum Error {
         restore: io::Error,
         source: io::Error,
     },
-    #[error("{} is not valid JSON; fix it, then try again", path.display())]
+    #[error("{not_json} ({}); fix it, then try again", path.display(), not_json = NOT_JSON)]
     FileNotJson {
         path: PathBuf,
         source: serde_json::Error,
@@ -205,12 +209,10 @@ impl Error {
             Self::SignInHttp { step, status, .. } => answered(step, status),
             Self::SignInRefused(_) => REFUSED.to_owned(),
             Self::File { action, .. } => file_cause(action),
-            Self::BadSignIn { .. } => "a local file does not hold a sign-in".to_owned(),
-            Self::FileNotJson { .. } => "a local file is not valid JSON".to_owned(),
+            Self::BadSignIn { .. } => BAD_SIGN_IN.to_owned(),
+            Self::FileNotJson { .. } => NOT_JSON.to_owned(),
             Self::NoRandom(_) => NO_RANDOM.to_owned(),
-            Self::OldProgram { .. } => {
-                "cannot replace the program, and cannot move the old one back".to_owned()
-            }
+            Self::OldProgram { .. } => OLD_PROGRAM.to_owned(),
             Self::Api { status, .. } => status.to_string(),
             // The message of each of these is safe as it is.
             Self::NoHome(_)
