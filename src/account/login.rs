@@ -184,17 +184,9 @@ fn failure_page(
          <p>Cause: {}</p>\n<p>Trace code: {trace}</p>\n\
          <p>Next step: {next}</p>\n\
          <script>console.error({});</script>\n",
-        escape(cause),
+        html_escape::encode_text(cause),
         js(&format!("{heading} Cause: {cause}; trace code: {trace}"))
     )
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
 }
 
 /// A JavaScript string literal. `<` is escaped, so the text cannot end the script.
@@ -327,6 +319,8 @@ mod tests {
         let trace = "0123abcd";
         let refused = Error::SignInRefused("</script><b>".into()).safe_cause();
         let page = failure_page("Sorry.", "Happy.", &refused, "Next.", Ok(trace));
+        let escaped = failure_page("Sorry.", "Happy.", "<b>", "Next.", Ok(trace));
+        assert!(escaped.contains("&lt;b&gt;"), "{escaped}");
         assert!(!page.contains("</script><b>"), "{page}");
         assert!(page.contains(trace), "{page}");
         let file = Error::File {
