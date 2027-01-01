@@ -9,6 +9,7 @@ use crate::http;
 
 // The parts of a message that the browser page also shows: see `safe_cause`.
 const REFUSED: &str = "sign-in was refused";
+const NO_RANDOM: &str = "cannot read random bytes on this computer";
 
 /// The cause of a file error. It names the kind of target, never the path.
 fn file_cause(action: &str) -> String {
@@ -95,7 +96,7 @@ pub enum Error {
     StateMismatch,
     #[error("sign-in returned no authorization code, {}", SIGN_IN_HINT)]
     NoCode,
-    #[error("cannot read random bytes ({0}); try again")]
+    #[error("{no_random} ({0}); try again", no_random = NO_RANDOM)]
     NoRandom(getrandom::Error),
     #[error("the sign-in token is damaged, {}", sign_in_hint())]
     BadRequest(#[source] ureq::http::Error),
@@ -202,9 +203,8 @@ impl Error {
             Self::BadSignIn { .. } | Self::FileNotJson { .. } | Self::BadSettings { .. } => {
                 "a local file is not valid".to_owned()
             }
-            Self::OldProgram { .. } | Self::NoRandom(_) => {
-                "the sign-in could not finish".to_owned()
-            }
+            Self::NoRandom(_) => NO_RANDOM.to_owned(),
+            Self::OldProgram { .. } => "the sign-in could not finish".to_owned(),
             Self::Api { status, .. } => status.to_string(),
             // The message of each of these is safe as it is.
             Self::NoHome(_)
@@ -268,6 +268,15 @@ mod tests {
         assert!(
             err.to_string().contains(&gone.display().to_string()),
             "{err}"
+        );
+    }
+
+    #[test]
+    fn no_random_has_the_plain_cause() {
+        let err = Error::NoRandom(getrandom::Error::UNSUPPORTED);
+        assert_eq!(
+            err.safe_cause(),
+            "cannot read random bytes on this computer"
         );
     }
 
