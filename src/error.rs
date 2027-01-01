@@ -10,8 +10,13 @@ use crate::http;
 // The parts of a message that the browser page also shows: see `safe_cause`.
 const REFUSED: &str = "sign-in was refused";
 
-fn cannot(action: &str) -> String {
-    format!("cannot {action}")
+/// The cause of a file error. It names the kind of target, never the path.
+fn file_cause(action: &str) -> String {
+    match action {
+        "write in" => "cannot write in a local folder".to_owned(),
+        "create" => "cannot create a local file or folder".to_owned(),
+        _ => format!("cannot {action} a local file"),
+    }
 }
 
 fn answered(step: &str, status: &u16) -> String {
@@ -37,8 +42,8 @@ pub enum Error {
     #[error("{} does not hold a sign-in, {hint}", path.display())]
     BadSignIn { path: PathBuf, hint: &'static str },
     #[error(
-        "{} {}; check your rights to it and the free disk space",
-        cannot(.action),
+        "{} ({}); check your rights to it and the free disk space",
+        file_cause(.action),
         path.display()
     )]
     File {
@@ -193,7 +198,7 @@ impl Error {
         match self {
             Self::SignInHttp { step, status, .. } => answered(step, status),
             Self::SignInRefused(_) => REFUSED.to_owned(),
-            Self::File { action, .. } => cannot(action),
+            Self::File { action, .. } => file_cause(action),
             Self::BadSignIn { .. } | Self::FileNotJson { .. } | Self::BadSettings { .. } => {
                 "a local file is not valid".to_owned()
             }
@@ -250,6 +255,20 @@ mod tests {
 
     fn io() -> io::Error {
         io::Error::other("busy")
+    }
+
+    #[test]
+    fn a_file_cause_names_the_target_without_the_path() {
+        // A real failed write: the folder does not exist.
+        let gone = std::env::temp_dir().join(format!("fideslayer-gone-{}", std::process::id()));
+        let err = std::fs::write(gone.join("auth.json"), b"x")
+            .map_err(Error::file("write in", &gone))
+            .unwrap_err();
+        assert_eq!(err.safe_cause(), "cannot write in a local folder");
+        assert!(
+            err.to_string().contains(&gone.display().to_string()),
+            "{err}"
+        );
     }
 
     #[test]
