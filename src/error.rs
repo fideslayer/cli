@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::config::{SIGN_IN_HINT, TOKEN_VAR, sign_in_hint};
 use crate::http;
 
-// The parts of a message that the browser page also shows: see `safe_cause`.
+// Texts of the browser page, most of them also parts of a message: see `safe_cause`.
 const REFUSED: &str = "sign-in was refused";
 const NO_RANDOM: &str = "cannot read random bytes on this computer";
 const BAD_SIGN_IN: &str = "a local file does not hold a sign-in";
@@ -103,10 +103,7 @@ pub enum Error {
         part: &'static str,
         kind: &'static str,
     },
-    #[error(
-        "{not_accepted}: {step} returned HTTP {status}{detail}; try again in a minute",
-        not_accepted = NOT_ACCEPTED
-    )]
+    #[error("{step} returned HTTP {status}{detail}; try again in a minute")]
     SignInHttp {
         step: &'static str,
         status: u16,
@@ -353,6 +350,19 @@ mod tests {
         assert_eq!(cause(500), "FidesLayer had a server error");
         assert_eq!(cause(503), "FidesLayer had a server error");
         assert_eq!(cause(400), "FidesLayer did not accept the sign-in");
+    }
+
+    #[test]
+    fn a_sign_in_status_message_names_the_step_only() {
+        let err = Error::SignInHttp {
+            step: "client registration",
+            status: 503,
+            detail: String::new(),
+        };
+        assert_eq!(
+            err.to_string(),
+            "client registration returned HTTP 503; try again in a minute"
+        );
     }
 
     #[test]
