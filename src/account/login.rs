@@ -168,7 +168,18 @@ fn finish(
 
 /// The browser page of a failed sign-in, or of a call to another address. It
 /// shows a short, safe cause; the full error stays on the terminal.
-fn failure_page(heading: &str, happy: &str, cause: &str, next: &str, trace: &str) -> String {
+fn failure_page(
+    heading: &str,
+    happy: &str,
+    cause: &str,
+    next: &str,
+    trace: Result<&str, getrandom::Error>,
+) -> String {
+    let trace = trace.map_or_else(
+        |err| format!("none, {}", Error::NoRandom(err).safe_cause()),
+        str::to_owned,
+    );
+    let trace = trace.as_str();
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
@@ -319,7 +330,7 @@ mod tests {
     fn the_failure_page_shows_no_value_or_path_but_the_trace_code() {
         let trace = "0123abcd";
         let refused = Error::SignInRefused("</script><b>".into()).safe_cause();
-        let page = failure_page("Sorry.", "Happy.", &refused, "Next.", trace);
+        let page = failure_page("Sorry.", "Happy.", &refused, "Next.", Ok(trace));
         assert!(!page.contains("</script><b>"), "{page}");
         assert!(page.contains(trace), "{page}");
         let file = Error::File {
@@ -327,7 +338,7 @@ mod tests {
             path: "/secret/dir/auth.json".into(),
             source: io::Error::other("disk"),
         };
-        let page = failure_page("Sorry.", "Happy.", &file.safe_cause(), "Next.", trace);
+        let page = failure_page("Sorry.", "Happy.", &file.safe_cause(), "Next.", Ok(trace));
         assert!(!page.contains("/secret/dir/auth.json"), "{page}");
         assert!(page.contains(trace), "{page}");
     }

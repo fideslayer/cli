@@ -1,7 +1,7 @@
 //! The HTTP calls to FidesLayer. Every call has a timeout.
 
 use std::sync::OnceLock;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 use ureq::Body;
@@ -18,27 +18,20 @@ const API_TIMEOUT: Duration = Duration::from_secs(300);
 static TRACE: OnceLock<String> = OnceLock::new();
 
 /// The trace code of this run, created on first use.
-pub(crate) fn run_trace() -> &'static str {
-    TRACE.get_or_init(|| {
-        let mut id = [0; 16];
-        trace_code(getrandom::fill(&mut id).map(|()| u128::from_ne_bytes(id)))
-    })
-}
-
-/// Every run gets a code: without random bytes, the clock and the process id
-/// still tell one run from another.
-fn trace_code(random: Result<u128, getrandom::Error>) -> String {
-    let id = random.unwrap_or_else(|_| {
-        let clock = SystemTime::now().duration_since(UNIX_EPOCH);
-        clock.unwrap_or_default().as_nanos() ^ (u128::from(std::process::id()) << 96)
-    });
-    format!("{id:032x}")
+pub(crate) fn run_trace() -> Result<&'static str, getrandom::Error> {
+    if let Some(trace) = TRACE.get() {
+        return Ok(trace);
+    }
+    let mut id = [0; 16];
+    getrandom::fill(&mut id)?;
+    Ok(TRACE.get_or_init(|| format!("{:032x}", u128::from_ne_bytes(id))))
 }
 
 /// The traceparent header of one call. Without random bytes, the call is not made.
 fn traceparent() -> Result<String, Error> {
     let span = getrandom::u64().map_err(Error::NoRandom)?;
-    Ok(format!("00-{}-{span:016x}-01", run_trace()))
+    let trace = run_trace().map_err(Error::NoRandom)?;
+    Ok(format!("00-{trace}-{span:016x}-01"))
 }
 
 /// The text of an error for the user, with a trace code. An API answer's
@@ -49,7 +42,7 @@ pub fn report(err: impl UserFailure) -> String {
         Some(Error::Api {
             trace_id: Some(id), ..
         }) => id.clone(),
-        _ => run_trace().to_owned(),
+        _ => run_trace().map_or_else(|cause| format!("none, {cause}"), |trace| trace.to_owned()),
     };
     format!("{err:#} (trace code: {trace})")
 }
@@ -149,13 +142,6 @@ mod tests {
     fn answer(status: u16, text: &str) -> Result<Reply, Error> {
         let body = ureq::Body::builder().data(text);
         finish(Ok(Response::builder().status(status).body(body).unwrap()))
-    }
-
-    #[test]
-    fn a_run_without_random_bytes_still_has_a_trace_code() {
-        let code = trace_code(Err(getrandom::Error::UNSUPPORTED));
-        assert_eq!(code.len(), 32, "{code}");
-        assert_ne!(code, "0".repeat(32));
     }
 
     #[test]
