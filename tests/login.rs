@@ -166,7 +166,7 @@ fn a_failed_exchange_is_shown_in_the_tab_not_as_complete() {
     let line = fideslayer::http::report(failure);
     let (_, code) = line.rsplit_once("(trace code: ").unwrap();
     let code = code.trim_end_matches(')');
-    let shown = format!("send this code to support: {code}</p>");
+    let shown = format!("<p>Trace code: {code}</p>");
     assert!(text.contains(&shown), "{shown}: {text}");
     assert!(!text.contains("bad verifier"), "{text}");
     assert!(!text.contains("secret-token"), "{text}");
