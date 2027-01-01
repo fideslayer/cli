@@ -176,6 +176,10 @@ fn failure_page(
     trace: Result<&str, getrandom::Error>,
 ) -> String {
     let trace = http::trace_text(trace, |err| Error::NoRandom(err).safe_cause());
+    // A JSON object is a JavaScript literal. `<` is escaped, so the text cannot end the script.
+    let log = json!({ "message": heading, "cause": cause, "trace_code": trace })
+        .to_string()
+        .replace('<', "\\u003c");
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
@@ -183,17 +187,9 @@ fn failure_page(
          <h1>{heading}</h1>\n<p>{happy}</p>\n\
          <p>Next step: {next}</p>\n\
          <p>Cause: {}</p>\n<p>Trace code: {trace}</p>\n\
-         <script>console.error({});</script>\n",
-        html_escape::encode_text(cause),
-        js(&format!("{heading} Cause: {cause}; trace code: {trace}"))
+         <script>console.error({log});</script>\n",
+        html_escape::encode_text(cause)
     )
-}
-
-/// A JavaScript string literal. `<` is escaped, so the text cannot end the script.
-fn js(text: &str) -> String {
-    serde_json::to_string(text)
-        .expect("a string encodes as JSON")
-        .replace('<', "\\u003c")
 }
 
 /// Only these two texts go in: the rest of the body can hold a token.
@@ -324,6 +320,9 @@ mod tests {
         assert!(escaped.contains("&lt;b&gt;"), "{escaped}");
         assert!(!page.contains("</script><b>"), "{page}");
         assert!(page.contains(trace), "{page}");
+        let log =
+            r#"console.error({"message":"Sorry.","cause":"\u003cb>","trace_code":"0123abcd"});"#;
+        assert!(escaped.contains(log), "{escaped}");
         let file = Error::File {
             action: FileAction::WriteIn,
             path: "/secret/dir/auth.json".into(),
