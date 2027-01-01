@@ -5,7 +5,7 @@
 # `merge-check.sh install` runs at session start and only gets the binary.
 set -u
 
-version=v0.3.2
+version=v0.3.3
 releases=https://github.com/fideslayer/cli/releases/download
 mode=${1:-check}
 input=
@@ -92,7 +92,7 @@ fetch() {
   why=$({ chmod 755 "$tmp/$asset" && mv "$tmp/$asset" "$bin"; } 2>&1) || deny "cannot install the binary: $why. Check that ~/.fideslayer is writable, then try again (FL-PLUGIN-INSTALL)"
 }
 
-[ -x "$bin" ] || fetch
+[ -x "$bin" ] && [ -s "$bin" ] || fetch
 
 # Scripts that merge without naming gh in the command (a Rein program's merge
 # script) call ~/.fideslayer/fideslayer. Never replace a `hook install` copy.
