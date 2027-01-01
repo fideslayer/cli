@@ -164,7 +164,8 @@ fn a_broken_cached_binary_says_how_to_recover() {
     assert_eq!(out.status.code(), Some(2));
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(err.contains("FL-PLUGIN-CHECK"), "{err}");
-    assert!(err.contains("This is our fault"), "{err}");
+    assert!(err.contains("The cause is unknown"), "{err}");
+    assert!(!err.contains("our fault"), "{err}");
     assert!(err.contains("Delete the cached binary"), "{err}");
     assert!(
         err.contains(&format!(
@@ -173,17 +174,27 @@ fn a_broken_cached_binary_says_how_to_recover() {
         )),
         "{err}"
     );
-    assert!(err.contains("report it with code 3"), "{err}");
+    assert!(
+        err.contains("report it at https://github.com/fideslayer/cli/issues"),
+        "{err}"
+    );
+    assert_eq!(err.matches("status 3").count(), 1, "{err}");
+    assert!(err.trim_end().ends_with(']'), "{err}");
 }
 
 #[test]
-fn a_check_that_blocks_adds_no_text() {
+fn a_check_that_blocks_names_the_run_without_a_recovery_step() {
     let plugin = Plugin::new();
     plugin.cache("case $1 in --version) exit 0 ;; esac\ncat >/dev/null\nexit 2");
     let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
     let out = plugin.run(input, &[], false);
     assert_eq!(out.status.code(), Some(2));
-    assert!(out.stderr.is_empty(), "{:?}", out.stderr);
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(err.contains("FL-PLUGIN-CHECK"), "{err}");
+    assert!(err.contains("[run "), "{err}");
+    assert!(!err.contains("Delete the cached binary"), "{err}");
+    assert!(!err.contains("our fault"), "{err}");
 }
 
 #[test]
@@ -195,6 +206,7 @@ fn a_blocked_check_from_a_broken_binary_says_how_to_recover() {
     assert_eq!(out.status.code(), Some(2));
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(err.contains("FL-PLUGIN-CHECK"), "{err}");
+    assert!(!err.contains("our fault"), "{err}");
     assert!(err.contains("Delete the cached binary"), "{err}");
 }
 

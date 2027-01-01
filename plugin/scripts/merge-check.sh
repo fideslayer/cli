@@ -100,7 +100,11 @@ status=$?
 # 2 blocks. Any other failure of the check must block too.
 [ "$status" -eq 0 ] || {
   # A working check that blocks has already said why.
-  [ "$status" -eq 2 ] && "$bin" --version >/dev/null 2>&1 && exit 2
-  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked. This is our fault, not your setup. Delete the cached binary %s and try again. If it fails again, report it with code %s and run %s (FL-PLUGIN-CHECK)\n' "$status" "$bin" "$status" "$run" >&2
+  [ "$status" -eq 2 ] && "$bin" --version >/dev/null 2>&1 && {
+    printf 'FidesLayer: the merge check blocked this call (FL-PLUGIN-CHECK) [run %s]\n' "$run" >&2
+    exit 2
+  }
+  # The cause is unknown: a signal or a noexec home can also end the binary.
+  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked. The cause is unknown. Delete the cached binary %s and try again. If it fails again, report it at https://github.com/fideslayer/cli/issues with the error code (FL-PLUGIN-CHECK) [run %s]\n' "$status" "$bin" "$run" >&2
   exit 2
 }
