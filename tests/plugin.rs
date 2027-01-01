@@ -30,6 +30,18 @@ impl Plugin {
         Self { home }
     }
 
+    /// Puts a cached binary in place: a script with this body.
+    fn cache(&self, body: &str) {
+        let dir = self
+            .home
+            .path()
+            .join(format!(".fideslayer/plugin/v{}", env!("CARGO_PKG_VERSION")));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("fideslayer");
+        std::fs::write(&bin, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     fn run(&self, input: &str, args: &[&str], fail: bool) -> Output {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin/scripts/merge-check.sh");
         let path: PathBuf = self.home.path().into();
@@ -144,6 +156,76 @@ fn a_checksum_failure_logs_hebrew_output_unchanged() {
 }
 
 #[test]
+fn a_broken_cached_binary_says_how_to_recover() {
+    let plugin = Plugin::new();
+    plugin.cache("exit 3");
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let out = plugin.run(input, &[], false);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("FL-PLUGIN-CHECK"), "{err}");
+    assert!(err.contains("The cause is unknown"), "{err}");
+    assert!(!err.contains("our fault"), "{err}");
+    assert!(err.contains("Delete the cached binary"), "{err}");
+    assert!(
+        err.contains(&format!(
+            ".fideslayer/plugin/v{}/fideslayer",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{err}"
+    );
+    assert!(
+        err.contains("report it at https://github.com/fideslayer/cli/issues"),
+        "{err}"
+    );
+    assert_eq!(err.matches("status 3").count(), 1, "{err}");
+    assert!(err.trim_end().ends_with(']'), "{err}");
+}
+
+#[test]
+fn a_check_that_blocks_names_the_run_without_a_recovery_step() {
+    let plugin = Plugin::new();
+    plugin.cache("case $1 in --version) exit 0 ;; esac\ncat >/dev/null\nexit 2");
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let out = plugin.run(input, &[], false);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(err.contains("FL-PLUGIN-CHECK"), "{err}");
+    assert!(err.contains("[run "), "{err}");
+    assert!(!err.contains("Delete the cached binary"), "{err}");
+    assert!(!err.contains("our fault"), "{err}");
+}
+
+#[test]
+fn a_blocked_check_from_a_broken_binary_says_how_to_recover() {
+    let plugin = Plugin::new();
+    plugin.cache("cat >/dev/null\nexit 2");
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let out = plugin.run(input, &[], false);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("FL-PLUGIN-CHECK"), "{err}");
+    assert!(!err.contains("our fault"), "{err}");
+    assert!(err.contains("Delete the cached binary"), "{err}");
+}
+
+#[test]
+fn a_hung_probe_times_out_and_says_how_to_recover() {
+    let plugin = Plugin::new();
+    plugin.cache("case $1 in --version) exec sleep 60 ;; esac\ncat >/dev/null\nexit 2");
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let started = std::time::Instant::now();
+    let out = plugin.run(input, &[], false);
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(30), "{took:?}");
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("The cause is unknown"), "{err}");
+    assert!(err.contains("Delete the cached binary"), "{err}");
+}
+
+#[test]
 fn session_start_links_the_binary() {
     let plugin = Plugin::new();
     assert!(plugin.run("", &["install"], false).status.success());
@@ -192,12 +274,202 @@ fn each_error_code_is_defined_once_and_used() {
 }
 
 #[test]
-fn the_three_versions_match() {
+fn every_version_matches() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
     let version = env!("CARGO_PKG_VERSION");
+    assert!(read("package.json").contains(&format!("\n  \"version\": \"{version}\",\n")));
     assert!(read("plugin/scripts/merge-check.sh").contains(&format!("\nversion=v{version}\n")));
     assert!(read("plugin/.claude-plugin/plugin.json").contains(&format!("\"{version}\"")));
+}
+
+const TARGETS: [&str; 4] = [
+    "Cargo.toml",
+    "Cargo.lock",
+    "plugin/.claude-plugin/plugin.json",
+    "plugin/scripts/merge-check.sh",
+];
+
+/// A temporary copy of the sync script, package.json and the four files it sets.
+fn sync_copy(old: &str) -> tempfile::TempDir {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = tempfile::tempdir().unwrap();
+    for file in ["scripts/sync-version.sh", "package.json"]
+        .into_iter()
+        .chain(TARGETS)
+    {
+        let to = dir.path().join(file);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(root.join(file), &to).unwrap();
+    }
+    let script = dir.path().join("plugin/scripts/merge-check.sh");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let package = dir.path().join("package.json");
+    let text = std::fs::read_to_string(&package).unwrap();
+    let text = text.replacen(
+        &format!("\n  \"version\": \"{old}\",\n"),
+        "\n  \"version\": \"9.8.7\",\n",
+        1,
+    );
+    std::fs::write(&package, text).unwrap();
+    dir
+}
+
+fn read_in(dir: &Path, file: &str) -> String {
+    std::fs::read_to_string(dir.join(file)).unwrap()
+}
+
+fn run_sync(dir: &Path, args: &[&str]) -> Output {
+    Command::new("sh")
+        .arg("scripts/sync-version.sh")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn sync_script_sets_the_version_in_every_file() {
+    let old = env!("CARGO_PKG_VERSION");
+    let dir = sync_copy(old);
+    let dir = dir.path();
+    let before = TARGETS.map(|file| read_in(dir, file));
+    let expected = [
+        before[0].replacen(&format!("version = \"{old}\""), "version = \"9.8.7\"", 1),
+        before[1].replacen(
+            &format!("name = \"fideslayer\"\nversion = \"{old}\""),
+            "name = \"fideslayer\"\nversion = \"9.8.7\"",
+            1,
+        ),
+        before[2].replacen(
+            &format!("\"version\": \"{old}\""),
+            "\"version\": \"9.8.7\"",
+            1,
+        ),
+        before[3].replacen(&format!("\nversion=v{old}\n"), "\nversion=v9.8.7\n", 1),
+    ];
+    let out = run_sync(dir, &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for (i, file) in TARGETS.iter().enumerate() {
+        assert_ne!(expected[i], before[i], "{file} has no version line");
+        assert_eq!(read_in(dir, file), expected[i], "{file}");
+    }
+    let mode = std::fs::metadata(dir.join("plugin/scripts/merge-check.sh"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o755);
+}
+
+#[test]
+fn sync_script_changes_nothing_when_a_version_line_is_missing() {
+    let old = env!("CARGO_PKG_VERSION");
+    let dir = sync_copy(old);
+    let dir = dir.path();
+    let lock = read_in(dir, "Cargo.lock");
+    let without = lock.replacen(
+        &format!("name = \"fideslayer\"\nversion = \"{old}\"\n"),
+        "name = \"fideslayer\"\n",
+        1,
+    );
+    assert_ne!(lock, without);
+    std::fs::write(dir.join("Cargo.lock"), &without).unwrap();
+    let before = TARGETS.map(|file| read_in(dir, file));
+    let out = run_sync(dir, &[]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Cargo.lock"), "{stderr}");
+    assert_eq!(TARGETS.map(|file| read_in(dir, file)), before);
+}
+
+#[test]
+fn sync_script_tells_the_next_step_when_the_bump_fails() {
+    let dir = sync_copy(env!("CARGO_PKG_VERSION"));
+    let dir = dir.path();
+    let before = TARGETS.map(|file| read_in(dir, file));
+    // The copy has no node_modules, so the changeset command is not found.
+    let out = run_sync(dir, &["--bump"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("npm install --no-package-lock"), "{stderr}");
+    assert!(stderr.contains("[run "), "{stderr}");
+    assert_eq!(TARGETS.map(|file| read_in(dir, file)), before);
+}
+
+#[test]
+fn sync_script_succeeds_when_the_cleanup_fails() {
+    let dir = sync_copy(env!("CARGO_PKG_VERSION"));
+    let dir = dir.path();
+    let fake = dir.join("rm");
+    std::fs::write(&fake, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+    let out = Command::new("sh")
+        .arg("scripts/sync-version.sh")
+        .current_dir(dir)
+        // The folder that stays goes away with the test folder.
+        .env("TMPDIR", dir)
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("Delete the folder by hand"), "{stderr}");
+    assert!(stderr.contains("[run "), "{stderr}");
+    assert!(read_in(dir, "Cargo.toml").contains("version = \"9.8.7\""));
+}
+
+/// Runs the bump with a fake `changeset` command and returns its error text.
+fn failed_bump(dir: &Path, changeset: &str) -> String {
+    let fake = dir.join("changeset");
+    std::fs::write(&fake, format!("#!/bin/sh\n{changeset}\n")).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+    let out = Command::new("sh")
+        .args(["scripts/sync-version.sh", "--bump"])
+        .current_dir(dir)
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(stderr.contains("[run "), "{stderr}");
+    // A second bump must start from the old version and the old changesets.
+    assert!(
+        stderr.contains("git checkout -- package.json .changeset"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("new section of CHANGELOG.md"), "{stderr}");
+    assert!(stderr.contains("npm run version-packages"), "{stderr}");
+    stderr
+}
+
+#[test]
+fn sync_script_fails_when_no_changeset_asks_for_a_bump() {
+    let dir = sync_copy(env!("CARGO_PKG_VERSION"));
+    // Like the real command with only empty changesets: exit 0 and no new version.
+    let stderr = failed_bump(dir.path(), "exit 0");
+    assert!(stderr.contains("no changeset asks for a bump"), "{stderr}");
+}
+
+#[test]
+fn sync_script_stops_when_the_bump_fails_after_it_wrote_the_version() {
+    let dir = sync_copy(env!("CARGO_PKG_VERSION"));
+    let dir = dir.path();
+    let before = TARGETS.map(|file| read_in(dir, file));
+    let stderr = failed_bump(
+        dir,
+        r#"printf '{\n  "version": "9.9.9"\n}\n' > package.json; exit 1"#,
+    );
+    assert!(stderr.contains("changeset version failed"), "{stderr}");
+    // The checkout would also undo the correction, so it comes first.
+    let undo = stderr.find("git checkout -- package.json").unwrap();
+    assert!(undo < stderr.find("correct the cause").unwrap(), "{stderr}");
+    assert_eq!(TARGETS.map(|file| read_in(dir, file)), before);
 }
 
 #[test]

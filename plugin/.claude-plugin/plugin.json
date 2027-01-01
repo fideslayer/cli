@@ -1,6 +1,6 @@
 {
   "name": "fideslayer",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "description": "Check a pull request merge against FidesLayer approval of the commit, and reach FidesLayer over MCP.",
   "author": { "name": "FidesLayer" },
   "homepage": "https://fideslayer.com",

@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, sign_in_hint};
-use crate::error::Error;
+use crate::error::{Error, FileAction};
 use crate::http;
 use crate::store;
 
@@ -57,8 +57,8 @@ pub fn access_token(config: &Config) -> Result<String, Error> {
     }
     // Parallel hooks must not refresh at once: the refresh token may rotate.
     let path = config.state_dir.join("auth.json.lock");
-    let lock = std::fs::File::create(&path).map_err(Error::file("create", &path))?;
-    lock.lock().map_err(Error::file("lock", &path))?;
+    let lock = std::fs::File::create(&path).map_err(Error::file(FileAction::Create, &path))?;
+    lock.lock().map_err(Error::file(FileAction::Lock, &path))?;
     // Another process may have refreshed while this one waited for the lock.
     let session = current(config)?;
     if session.expires_at > now() + 60.0 {

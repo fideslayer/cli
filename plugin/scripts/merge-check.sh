@@ -21,7 +21,7 @@ code_input=FL-PLUGIN-INPUT
 code_cleanup=FL-PLUGIN-CLEANUP
 code_sha_tool=FL-PLUGIN-SHA-TOOL
 
-version=v0.3.0
+version=v0.3.2
 releases=https://github.com/fideslayer/cli/releases/download
 mode=${1:-check}
 input=
@@ -50,6 +50,13 @@ deny() {
   fi
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"FidesLayer: %s"}}\n' "$why"
   exit 0
+}
+
+# Run a probe with a 5 second limit. perl's alarm survives exec. macOS and
+# Linux both have perl, and without it the probe has no limit.
+# shortcut: no time limit without perl, add one if a machine without perl hangs
+bounded() {
+  if command -v perl >/dev/null 2>&1; then perl -e 'alarm 5; exec @ARGV' "$@"; else "$@"; fi
 }
 
 if [ "$mode" != install ]; then
@@ -115,6 +122,12 @@ printf '%s' "$input" | "$bin" merge check
 status=$?
 # 2 blocks. Any other failure of the check must block too.
 [ "$status" -eq 0 ] || {
-  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked. Run the merge check by hand to see its output (%s) [run %s]\n' "$status" "$code_check" "$run" >&2
+  # A working check that blocks has already said why.
+  [ "$status" -eq 2 ] && bounded "$bin" --version >/dev/null 2>&1 && {
+    printf 'FidesLayer: the merge check blocked this call (%s) [run %s]\n' "$code_check" "$run" >&2
+    exit 2
+  }
+  # The cause is unknown: a signal or a noexec home can also end the binary.
+  printf 'FidesLayer: the merge check failed with status %s, so the call is blocked. The cause is unknown. Delete the cached binary %s and try again. If it fails again, report it at https://github.com/fideslayer/cli/issues with the error code (%s) [run %s]\n' "$status" "$bin" "$code_check" "$run" >&2
   exit 2
 }

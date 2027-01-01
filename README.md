@@ -231,6 +231,30 @@ cargo test --all-targets --locked
 The tests use fake servers on loopback. They never call FidesLayer, and they
 never touch your real home folder.
 
+### Add a changeset
+
+Add one to each pull request that changes a file outside `.changeset/` and
+`.github/`. The `changeset-check` job fails when a needed one is missing.
+
+```sh
+npm install --no-package-lock
+npx changeset
+```
+
+Pick the bump. For a change with no release note, run
+`npx changeset add --empty` instead.
+
+### Make a release
+
+```sh
+npm install --no-package-lock
+npm run version-packages
+```
+
+Commit all the changed files, then open a pull request titled, for example,
+`chore: release 0.3.1`. Merge it, then push the tag `v0.3.1`. The tag starts
+the release.
+
 ## License
 
 Functional Source License, Version 1.1, ALv2 Future License. See `LICENSE`.

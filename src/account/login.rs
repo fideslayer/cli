@@ -14,7 +14,7 @@ use url::Url;
 
 use crate::account::token::{self, Session};
 use crate::config::Config;
-use crate::error::Error;
+use crate::error::{Error, NOT_CALLBACK, Warning, warn};
 use crate::http;
 
 const CALLBACK_WAIT: Duration = Duration::from_secs(300);
@@ -87,18 +87,26 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
         client_id,
         token_endpoint,
     );
-    let (status, body) = match &result {
+    let (status, kind, body) = match &result {
         Ok(()) => (
             "200 OK",
+            "text/plain; charset=utf-8",
             "FidesLayer sign-in is complete. You can close this tab.\n".to_owned(),
         ),
         Err(err) => (
             "400 Bad Request",
-            format!("FidesLayer sign-in failed: {}\n", chain(err)),
+            "text/html; charset=utf-8",
+            failure_page(
+                "Sorry, the FidesLayer sign-in failed.",
+                "No harm done: it is safe to run the sign-in again.",
+                &err.safe_cause(),
+                "Read the terminal for the details, then try again.",
+                http::run_trace(),
+            ),
         ),
     };
-    if let Err(err) = respond(&mut stream, status, &body) {
-        eprintln!("fideslayer: cannot show the result in the browser ({err})");
+    if let Err(err) = respond(&mut stream, status, kind, &body) {
+        warn(Warning::ShowResult(err));
     }
     result
 }
@@ -158,16 +166,30 @@ fn finish(
     }
 }
 
-/// The error and each source, as the terminal shows them.
-fn chain(err: &Error) -> String {
-    let mut text = err.to_string();
-    let mut source = std::error::Error::source(err);
-    while let Some(next) = source {
-        text.push_str(": ");
-        text.push_str(&next.to_string());
-        source = next.source();
-    }
-    text
+/// The browser page of a failed sign-in, or of a call to another address. It
+/// shows a short, safe cause; the full error stays on the terminal.
+fn failure_page(
+    heading: &str,
+    happy: &str,
+    cause: &str,
+    next: &str,
+    trace: Result<&str, getrandom::Error>,
+) -> String {
+    let trace = http::trace_text(trace, |err| Error::NoRandom(err).safe_cause());
+    // A JSON object is a JavaScript literal. `<` is escaped, so the text cannot end the script.
+    let log = json!({ "message": heading, "cause": cause, "trace_code": trace })
+        .to_string()
+        .replace('<', "\\u003c");
+    format!(
+        "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <title>{heading}</title>\n\
+         <h1>{heading}</h1>\n<p>{happy}</p>\n\
+         <p>Next step: {next}</p>\n\
+         <p>Cause: {}</p>\n<p>Trace code: {trace}</p>\n\
+         <script>console.error({log});</script>\n",
+        html_escape::encode_text(cause)
+    )
 }
 
 /// Only these two texts go in: the rest of the body can hold a token.
@@ -211,9 +233,7 @@ fn wait_for_callback(
                 Ok(Some(found)) => return Ok(Some(found)),
                 Ok(None) => {}
                 // One bad connection must not end the sign-in.
-                Err(err) => eprintln!(
-                    "fideslayer: cannot read a call from the browser ({err}); still waiting for the sign-in"
-                ),
+                Err(err) => warn(Warning::ReadCall(err)),
             },
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if Instant::now() >= deadline {
@@ -229,26 +249,39 @@ fn wait_for_callback(
 fn answer(mut stream: TcpStream) -> io::Result<Option<(HashMap<String, String>, TcpStream)>> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    let mut line = String::new();
-    BufReader::new(&stream).read_line(&mut line)?;
-    let target = line.split_whitespace().nth(1).unwrap_or("/");
+    let mut request = String::new();
+    BufReader::new(&stream).read_line(&mut request)?;
+    let target = request.split_whitespace().nth(1).unwrap_or("/");
     let url = Url::parse(&format!("http://127.0.0.1{target}")).ok();
     match url.filter(|u| u.path() == "/callback") {
         Some(url) => Ok(Some((url.query_pairs().into_owned().collect(), stream))),
         None => {
+            warn(Warning::NotCallback);
+            let page = failure_page(
+                "This address is not the sign-in.",
+                "The sign-in is not lost. It still waits for you.",
+                NOT_CALLBACK,
+                "Finish the sign-in in the browser. The command still waits.",
+                http::run_trace(),
+            );
             // A failed answer must not end the wait for the callback.
-            if let Err(err) = respond(&mut stream, "404 Not Found", "not found\n") {
-                eprintln!("fideslayer: cannot answer a call from the browser ({err})");
+            if let Err(err) = respond(
+                &mut stream,
+                "404 Not Found",
+                "text/html; charset=utf-8",
+                &page,
+            ) {
+                warn(Warning::AnswerCall(err));
             }
             Ok(None)
         }
     }
 }
 
-fn respond(stream: &mut TcpStream, status: &str, body: &str) -> io::Result<()> {
+fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &str) -> io::Result<()> {
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )?;
     Ok(())
@@ -257,6 +290,7 @@ fn respond(stream: &mut TcpStream, status: &str, body: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::FileAction;
 
     #[test]
     fn an_unreadable_connection_does_not_end_the_wait() {
@@ -275,5 +309,54 @@ mod tests {
         let _streams = client.join().unwrap();
         let (params, _) = found.expect("the callback came in");
         assert_eq!(params.get("code").map(String::as_str), Some("abc"));
+    }
+
+    #[test]
+    fn the_failure_page_shows_no_value_or_path_but_the_trace_code() {
+        let trace = "0123abcd";
+        let refused = Error::SignInRefused("</script><b>".into()).safe_cause();
+        let page = failure_page("Sorry.", "Happy.", &refused, "Next.", Ok(trace));
+        let escaped = failure_page("Sorry.", "Happy.", "<b>", "Next.", Ok(trace));
+        assert!(escaped.contains("&lt;b&gt;"), "{escaped}");
+        assert!(!page.contains("</script><b>"), "{page}");
+        assert!(page.contains(trace), "{page}");
+        let log =
+            r#"console.error({"message":"Sorry.","cause":"\u003cb>","trace_code":"0123abcd"});"#;
+        assert!(escaped.contains(log), "{escaped}");
+        let file = Error::File {
+            action: FileAction::WriteIn,
+            path: "/secret/dir/auth.json".into(),
+            source: io::Error::other("disk"),
+        };
+        let page = failure_page("Sorry.", "Happy.", &file.safe_cause(), "Next.", Ok(trace));
+        assert!(!page.contains("/secret/dir/auth.json"), "{page}");
+        assert!(page.contains(trace), "{page}");
+    }
+
+    #[test]
+    fn a_call_to_another_address_gets_the_page_with_404() {
+        use std::io::Read;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let client = std::thread::spawn(move || {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream.write_all(b"GET /other HTTP/1.1\r\n\r\n").unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).unwrap();
+            answer
+        });
+        let found = wait_for_callback(&listener, Duration::from_millis(300)).unwrap();
+        assert!(found.is_none());
+        let answer = client.join().unwrap();
+        assert!(answer.starts_with("HTTP/1.1 404 Not Found"), "{answer}");
+        assert!(
+            answer.contains("Content-Type: text/html; charset=utf-8"),
+            "{answer}"
+        );
+        assert!(
+            answer.contains("Finish the sign-in in the browser"),
+            "{answer}"
+        );
+        assert!(answer.contains("Trace code: "), "{answer}");
     }
 }
