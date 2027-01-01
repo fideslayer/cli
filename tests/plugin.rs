@@ -252,6 +252,47 @@ fn session_start_links_the_binary() {
     assert!(plugin.home.path().join(".fideslayer/fideslayer").exists());
 }
 
+/// An unset variable ends the script with a status that does not block the merge,
+/// and only on the path that fails. So find a mistyped name here.
+#[test]
+fn each_error_code_is_defined_once_and_used() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let script = std::fs::read_to_string(root.join("plugin/scripts/merge-check.sh")).unwrap();
+    let is_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut defined = Vec::new();
+    let mut assigned = vec!["HOME", "_"]; // From the environment, and Perl's `$_`.
+    let mut used = Vec::new();
+    for line in script.lines().filter(|l| !l.trim_start().starts_with('#')) {
+        match line.split_once("=FL-PLUGIN-") {
+            Some((name, _)) if name.starts_with("code_") && name.chars().all(is_name) => {
+                defined.push(name);
+            }
+            _ => assert!(!line.contains("FL-PLUGIN-"), "literal code: {line}"),
+        }
+        for (at, _) in line.match_indices('=') {
+            let head = &line[..at];
+            assigned.push(&head[head.trim_end_matches(is_name).len()..]);
+        }
+        if let Some(rest) = line.trim_start().strip_prefix("for ") {
+            assigned.extend(rest.split_whitespace().next());
+        }
+        for part in line.split('$').skip(1) {
+            let part = part.strip_prefix('{').unwrap_or(part);
+            let name = &part[..part.len() - part.trim_start_matches(is_name).len()];
+            if name.starts_with(|c: char| !c.is_ascii_digit()) {
+                used.push(name);
+            }
+        }
+    }
+    for name in &used {
+        assert!(assigned.contains(name), "not defined: ${name}");
+    }
+    assert!(!defined.is_empty());
+    for name in defined {
+        assert!(used.contains(&name), "not used: {name}");
+    }
+}
+
 #[test]
 fn every_version_matches() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));

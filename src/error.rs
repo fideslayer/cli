@@ -260,6 +260,7 @@ impl Error {
             | Self::TokenNotText
             | Self::SignedOut(_)
             | Self::SignInExpired(_)
+            | Self::Clock(_)
             | Self::BadSignInAddress(_)
             | Self::BadSettings { .. }
             | Self::Callback(_)
