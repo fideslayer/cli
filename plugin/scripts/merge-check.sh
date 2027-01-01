@@ -92,7 +92,7 @@ fetch() {
   why=$({ chmod 755 "$tmp/$asset" && mv "$tmp/$asset" "$bin"; } 2>&1) || deny "cannot install the binary: $why. Check that ~/.fideslayer is writable, then try again (FL-PLUGIN-INSTALL)"
 }
 
-[ -x "$bin" ] || fetch
+[ -x "$bin" ] && [ -s "$bin" ] || fetch
 
 # Scripts that merge without naming gh in the command (a Rein program's merge
 # script) call ~/.fideslayer/fideslayer. Never replace a `hook install` copy.
