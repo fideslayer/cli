@@ -30,6 +30,18 @@ impl Plugin {
         Self { home }
     }
 
+    /// Puts a cached binary in place: a script with this body.
+    fn cache(&self, body: &str) {
+        let dir = self
+            .home
+            .path()
+            .join(format!(".fideslayer/plugin/v{}", env!("CARGO_PKG_VERSION")));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("fideslayer");
+        std::fs::write(&bin, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     fn run(&self, input: &str, args: &[&str], fail: bool) -> Output {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin/scripts/merge-check.sh");
         let path: PathBuf = self.home.path().into();
@@ -141,6 +153,76 @@ fn a_checksum_failure_logs_hebrew_output_unchanged() {
     assert!(out.status.success());
     let log = String::from_utf8_lossy(&out.stderr);
     assert!(log.contains("שלום"), "{log}");
+}
+
+#[test]
+fn a_broken_cached_binary_says_how_to_recover() {
+    let plugin = Plugin::new();
+    plugin.cache("exit 3");
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let out = plugin.run(input, &[], false);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("FL-PLUGIN-CHECK"), "{err}");
+    assert!(err.contains("The cause is unknown"), "{err}");
+    assert!(!err.contains("our fault"), "{err}");
+    assert!(err.contains("Delete the cached binary"), "{err}");
+    assert!(
+        err.contains(&format!(
+            ".fideslayer/plugin/v{}/fideslayer",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{err}"
+    );
+    assert!(
+        err.contains("report it at https://github.com/fideslayer/cli/issues"),
+        "{err}"
+    );
+    assert_eq!(err.matches("status 3").count(), 1, "{err}");
+    assert!(err.trim_end().ends_with(']'), "{err}");
+}
+
+#[test]
+fn a_check_that_blocks_names_the_run_without_a_recovery_step() {
+    let plugin = Plugin::new();
+    plugin.cache("case $1 in --version) exit 0 ;; esac\ncat >/dev/null\nexit 2");
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let out = plugin.run(input, &[], false);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(err.contains("FL-PLUGIN-CHECK"), "{err}");
+    assert!(err.contains("[run "), "{err}");
+    assert!(!err.contains("Delete the cached binary"), "{err}");
+    assert!(!err.contains("our fault"), "{err}");
+}
+
+#[test]
+fn a_blocked_check_from_a_broken_binary_says_how_to_recover() {
+    let plugin = Plugin::new();
+    plugin.cache("cat >/dev/null\nexit 2");
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let out = plugin.run(input, &[], false);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("FL-PLUGIN-CHECK"), "{err}");
+    assert!(!err.contains("our fault"), "{err}");
+    assert!(err.contains("Delete the cached binary"), "{err}");
+}
+
+#[test]
+fn a_hung_probe_times_out_and_says_how_to_recover() {
+    let plugin = Plugin::new();
+    plugin.cache("case $1 in --version) exec sleep 60 ;; esac\ncat >/dev/null\nexit 2");
+    let input = r#"{"tool_name":"Bash","tool_input":{"command":"gh pr merge 5"}}"#;
+    let started = std::time::Instant::now();
+    let out = plugin.run(input, &[], false);
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(30), "{took:?}");
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("The cause is unknown"), "{err}");
+    assert!(err.contains("Delete the cached binary"), "{err}");
 }
 
 #[test]
