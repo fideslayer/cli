@@ -14,6 +14,7 @@ const BAD_SIGN_IN: &str = "a local file does not hold a sign-in";
 const NOT_JSON: &str = "a local file is not valid JSON";
 const OLD_PROGRAM: &str = "cannot replace the program, and cannot move the old one back";
 const NOT_ACCEPTED: &str = "FidesLayer did not accept the sign-in";
+const SERVER_FAULT: &str = "FidesLayer had a server error";
 const OTHER_SIGN_IN: &str = "the browser answer does not belong to this sign-in";
 const NOT_CONFIRMED: &str = "the browser did not confirm the sign-in";
 const INCOMPLETE: &str = "FidesLayer's answer was not complete";
@@ -217,6 +218,7 @@ impl Error {
     /// no path, no OS text, no server text and no HTTP status.
     pub(crate) fn safe_cause(&self) -> String {
         match self {
+            Self::SignInHttp { status: 500.., .. } => SERVER_FAULT.to_owned(),
             Self::SignInHttp { .. } => NOT_ACCEPTED.to_owned(),
             Self::StateMismatch => OTHER_SIGN_IN.to_owned(),
             Self::NoCode => NOT_CONFIRMED.to_owned(),
@@ -314,6 +316,23 @@ mod tests {
             old.safe_cause(),
             "cannot replace the program, and cannot move the old one back"
         );
+    }
+
+    #[test]
+    fn a_server_fault_has_its_own_cause() {
+        let cause = |status| {
+            let step = "token exchange";
+            let detail = String::new();
+            Error::SignInHttp {
+                step,
+                status,
+                detail,
+            }
+            .safe_cause()
+        };
+        assert_eq!(cause(500), "FidesLayer had a server error");
+        assert_eq!(cause(503), "FidesLayer had a server error");
+        assert_eq!(cause(400), "FidesLayer did not accept the sign-in");
     }
 
     #[test]
