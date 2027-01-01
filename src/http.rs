@@ -34,6 +34,14 @@ fn traceparent() -> Result<String, Error> {
     Ok(format!("00-{trace}-{span:016x}-01"))
 }
 
+/// The trace text for a user. Without random bytes, `cause` says why there is no code.
+pub(crate) fn trace_text(
+    trace: Result<&str, getrandom::Error>,
+    cause: impl FnOnce(getrandom::Error) -> String,
+) -> String {
+    trace.map_or_else(|err| format!("none, {}", cause(err)), str::to_owned)
+}
+
 /// The text of an error for the user, with a trace code. An API answer's
 /// trace code wins over the code of the run.
 pub fn report(err: impl UserFailure) -> String {
@@ -42,7 +50,7 @@ pub fn report(err: impl UserFailure) -> String {
         Some(Error::Api {
             trace_id: Some(id), ..
         }) => id.clone(),
-        _ => run_trace().map_or_else(|cause| format!("none, {cause}"), |trace| trace.to_owned()),
+        _ => trace_text(run_trace(), |cause| cause.to_string()),
     };
     format!("{err:#} (trace code: {trace})")
 }
@@ -142,6 +150,14 @@ mod tests {
     fn answer(status: u16, text: &str) -> Result<Reply, Error> {
         let body = ureq::Body::builder().data(text);
         finish(Ok(Response::builder().status(status).body(body).unwrap()))
+    }
+
+    #[test]
+    fn without_random_bytes_the_trace_text_gives_the_cause_and_no_code() {
+        let cause = |err: getrandom::Error| Error::NoRandom(err).safe_cause();
+        let text = trace_text(Err(getrandom::Error::UNSUPPORTED), cause);
+        assert_eq!(text, "none, cannot read random bytes on this computer");
+        assert_eq!(trace_text(Ok("abc"), cause), "abc");
     }
 
     #[test]

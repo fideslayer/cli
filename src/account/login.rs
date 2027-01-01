@@ -175,11 +175,7 @@ fn failure_page(
     next: &str,
     trace: Result<&str, getrandom::Error>,
 ) -> String {
-    let trace = trace.map_or_else(
-        |err| format!("none, {}", Error::NoRandom(err).safe_cause()),
-        str::to_owned,
-    );
-    let trace = trace.as_str();
+    let trace = http::trace_text(trace, |err| Error::NoRandom(err).safe_cause());
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
