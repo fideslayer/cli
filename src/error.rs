@@ -270,6 +270,7 @@ impl Error {
             | Self::CallFailed(_)
             | Self::CopyAnswer(_)
             | Self::BadId
+            | Self::Clock(_)
             | Self::BodyNotJson(_) => self.to_string(),
         }
     }

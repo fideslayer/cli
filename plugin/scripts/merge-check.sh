@@ -72,8 +72,8 @@ fetch() {
   esac
   asset="fideslayer-$target"
   dir=${bin%/*}
-  why=$(umask 077 && mkdir -p "$dir" 2>&1) || deny "cannot create the folder for the binary: $why. Check that ~/.fideslayer is writable, then try again (FL-PLUGIN-FOLDER)"
-  tmp=$(mktemp -d "$dir/get.XXXXXX" 2>&1) || deny "cannot create a temporary folder: $tmp. Check that ~/.fideslayer is writable, then try again (FL-PLUGIN-FOLDER)"
+  why=$(umask 077 && mkdir -p "$dir" 2>&1) || deny "cannot create the folder for the binary: $why. Check that ~/.fideslayer is writable and the disk has space, then try again (FL-PLUGIN-FOLDER)"
+  tmp=$(mktemp -d "$dir/get.XXXXXX" 2>&1) || deny "cannot create a temporary folder: $tmp. Check that ~/.fideslayer is writable and the disk has space, then try again (FL-PLUGIN-FOLDER)"
   trap 'rm -rf "$tmp" || printf "FidesLayer: FL-PLUGIN-CLEANUP: %s could not be removed. Delete it by hand. [run %s]\n" "$tmp" "$run" >&2' EXIT
   for file in "$asset" "$asset.sha256"; do
     why=$(curl -fsSL --max-time 60 -o "$tmp/$file" "$releases/$version/$file" 2>&1) ||
@@ -89,7 +89,7 @@ fetch() {
   else
     deny "need sha256sum or shasum to check the download. Install one of them, then try again (FL-PLUGIN-SHA-TOOL)"
   fi
-  why=$({ chmod 755 "$tmp/$asset" && mv "$tmp/$asset" "$bin"; } 2>&1) || deny "cannot install the binary: $why. Check that ~/.fideslayer is writable, then try again (FL-PLUGIN-INSTALL)"
+  why=$({ chmod 755 "$tmp/$asset" && mv "$tmp/$asset" "$bin"; } 2>&1) || deny "cannot install the binary: $why. Check that ~/.fideslayer is writable and the disk has space, then try again (FL-PLUGIN-INSTALL)"
 }
 
 [ -x "$bin" ] && [ -s "$bin" ] || fetch
