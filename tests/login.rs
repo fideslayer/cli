@@ -143,9 +143,8 @@ fn a_failed_exchange_is_shown_in_the_tab_not_as_complete() {
     let home = home(&fake.url);
     // The fake server keeps no challenge, so the exchange fails.
     let (mut open, tab) = browser(Arc::new(Mutex::new(String::new())), None);
-    let err = login::login(&home.config, &mut open)
-        .unwrap_err()
-        .to_string();
+    let failure = login::login(&home.config, &mut open).unwrap_err();
+    let err = failure.to_string();
     assert!(
         err.contains("HTTP 400: invalid_grant: bad verifier"),
         "{err}"
@@ -154,10 +153,22 @@ fn a_failed_exchange_is_shown_in_the_tab_not_as_complete() {
     let text = tab.recv().unwrap();
     assert!(!text.contains("complete"), "{text}");
     assert!(text.contains("sign-in failed"), "{text}");
-    assert!(
-        text.contains("HTTP 400: invalid_grant: bad verifier"),
-        "{text}"
-    );
+    for part in [
+        "<html lang=\"en\">",
+        "name=\"viewport\"",
+        "<h1>Sorry,",
+        "<p>Cause: FidesLayer did not accept the sign-in</p>",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert!(text.contains("console.error"), "{text}");
+    // The tab and the terminal name the same trace code.
+    let line = fideslayer::http::report(failure);
+    let (_, code) = line.rsplit_once("(trace code: ").unwrap();
+    let code = code.trim_end_matches(')');
+    let shown = format!("<p>Trace code: {code}</p>");
+    assert!(text.contains(&shown), "{shown}: {text}");
+    assert!(!text.contains("bad verifier"), "{text}");
     assert!(!text.contains("secret-token"), "{text}");
 }
 
