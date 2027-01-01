@@ -13,6 +13,14 @@ const NO_RANDOM: &str = "cannot read random bytes on this computer";
 const BAD_SIGN_IN: &str = "a local file does not hold a sign-in";
 const NOT_JSON: &str = "a local file is not valid JSON";
 const OLD_PROGRAM: &str = "cannot replace the program, and cannot move the old one back";
+const NOT_ACCEPTED: &str = "FidesLayer did not accept the sign-in";
+const OTHER_SIGN_IN: &str = "the browser answer does not belong to this sign-in";
+const NOT_CONFIRMED: &str = "the browser did not confirm the sign-in";
+const INCOMPLETE: &str = "FidesLayer's answer was not complete";
+const UNREADABLE: &str = "cannot read FidesLayer's answer";
+const BAD_ANSWER: &str = "FidesLayer's answer is not valid JSON";
+const NOT_RENEWED: &str = "cannot renew the sign-in";
+const NO_REASON: &str = "FidesLayer gave no reason";
 
 /// The cause of a file error. It names the kind of target, never the path.
 fn file_cause(action: &str) -> String {
@@ -21,10 +29,6 @@ fn file_cause(action: &str) -> String {
         "create" => "cannot create a local file or folder".to_owned(),
         _ => format!("cannot {action} a local file"),
     }
-}
-
-fn answered(step: &str, status: &u16) -> String {
-    format!("{step} returned HTTP {status}")
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -40,7 +44,7 @@ pub enum Error {
     SignedOut(&'static str),
     #[error("sign-in expired, {0}")]
     SignInExpired(&'static str),
-    #[error("cannot renew the sign-in (HTTP {status}); try again in a minute")]
+    #[error("{not_renewed} (HTTP {status}); try again in a minute", not_renewed = NOT_RENEWED)]
     RenewFailed { status: u16 },
     /// Holds no source: it could quote a token.
     #[error("{bad} ({}), {hint}", path.display(), bad = BAD_SIGN_IN)]
@@ -79,14 +83,17 @@ pub enum Error {
         part: &'static str,
         kind: &'static str,
     },
-    #[error("{}{detail}; try again in a minute", answered(.step, .status))]
+    #[error(
+        "{not_accepted}: {step} returned HTTP {status}{detail}; try again in a minute",
+        not_accepted = NOT_ACCEPTED
+    )]
     SignInHttp {
         step: &'static str,
         status: u16,
         /// Empty, or ": " and the server's text.
         detail: String,
     },
-    #[error("the sign-in answer has no {0}; try again in a minute")]
+    #[error("{incomplete}: no {0}; try again in a minute", incomplete = INCOMPLETE)]
     MissingInAnswer(&'static str),
     #[error("the sign-in address is not valid; try again in a minute")]
     BadSignInAddress(#[source] url::ParseError),
@@ -96,9 +103,13 @@ pub enum Error {
     SignInTimedOut,
     #[error("{refused} ({0}), {hint}", refused = REFUSED, hint = SIGN_IN_HINT)]
     SignInRefused(String),
-    #[error("sign-in state did not match, {}", SIGN_IN_HINT)]
+    #[error("{other}: sign-in state did not match, {hint}", other = OTHER_SIGN_IN, hint = SIGN_IN_HINT)]
     StateMismatch,
-    #[error("sign-in returned no authorization code, {}", SIGN_IN_HINT)]
+    #[error(
+        "{not_confirmed}: no authorization code, {hint}",
+        not_confirmed = NOT_CONFIRMED,
+        hint = SIGN_IN_HINT
+    )]
     NoCode,
     #[error("{no_random} ({0}); try again", no_random = NO_RANDOM)]
     NoRandom(getrandom::Error),
@@ -110,9 +121,9 @@ pub enum Error {
     Unreachable(#[source] ureq::Error),
     #[error("the call to FidesLayer failed; try again in a minute")]
     CallFailed(#[source] ureq::Error),
-    #[error("cannot read FidesLayer's answer (HTTP {status}); try again")]
+    #[error("{unreadable} (HTTP {status}); try again", unreadable = UNREADABLE)]
     ReadAnswer { status: u16, source: ureq::Error },
-    #[error("FidesLayer's answer (HTTP {status}) is not valid JSON; try again in a minute")]
+    #[error("{bad} (HTTP {status}); try again in a minute", bad = BAD_ANSWER)]
     AnswerNotJson {
         status: u16,
         source: serde_json::Error,
@@ -132,7 +143,7 @@ pub enum Error {
         trace_id: Option<String>,
     },
     /// The API answered with an error status and no reason in its answer.
-    #[error("{0}: FidesLayer gave no reason; try again in a minute")]
+    #[error("{0}: {no_reason}; try again in a minute", no_reason = NO_REASON)]
     ApiNoReason(ureq::http::StatusCode),
 }
 
@@ -202,42 +213,42 @@ impl Error {
         }
     }
 
-    /// A short cause for the browser page. It holds no source, no path, no OS
-    /// text and no server text.
+    /// A short cause for the browser page, in plain words. It holds no source,
+    /// no path, no OS text, no server text and no HTTP status.
     pub(crate) fn safe_cause(&self) -> String {
         match self {
-            Self::SignInHttp { step, status, .. } => answered(step, status),
+            Self::SignInHttp { .. } => NOT_ACCEPTED.to_owned(),
+            Self::StateMismatch => OTHER_SIGN_IN.to_owned(),
+            Self::NoCode => NOT_CONFIRMED.to_owned(),
+            Self::MissingInAnswer(_) => INCOMPLETE.to_owned(),
+            Self::ReadAnswer { .. } => UNREADABLE.to_owned(),
+            Self::AnswerNotJson { .. } => BAD_ANSWER.to_owned(),
+            Self::RenewFailed { .. } => NOT_RENEWED.to_owned(),
+            Self::ApiNoReason(_) => NO_REASON.to_owned(),
             Self::SignInRefused(_) => REFUSED.to_owned(),
             Self::File { action, .. } => file_cause(action),
             Self::BadSignIn { .. } => BAD_SIGN_IN.to_owned(),
             Self::FileNotJson { .. } => NOT_JSON.to_owned(),
             Self::NoRandom(_) => NO_RANDOM.to_owned(),
             Self::OldProgram { .. } => OLD_PROGRAM.to_owned(),
-            Self::Api { status, .. } => status.to_string(),
+            Self::Api { .. } => "a request to FidesLayer failed".to_owned(),
             // The message of each of these is safe as it is.
             Self::NoHome(_)
             | Self::NoProgramPath(_)
             | Self::TokenNotText
             | Self::SignedOut(_)
             | Self::SignInExpired(_)
-            | Self::RenewFailed { .. }
-            | Self::MissingInAnswer(_)
             | Self::BadSignInAddress(_)
             | Self::BadSettings { .. }
             | Self::Callback(_)
             | Self::SignInTimedOut
-            | Self::StateMismatch
-            | Self::NoCode
             | Self::BadRequest(_)
             | Self::TimedOut(_)
             | Self::Unreachable(_)
             | Self::CallFailed(_)
-            | Self::ReadAnswer { .. }
-            | Self::AnswerNotJson { .. }
             | Self::CopyAnswer(_)
             | Self::BadId
-            | Self::BodyNotJson(_)
-            | Self::ApiNoReason(_) => self.to_string(),
+            | Self::BodyNotJson(_) => self.to_string(),
         }
     }
 }

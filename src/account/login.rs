@@ -98,7 +98,7 @@ pub fn login(config: &Config, open: &mut dyn FnMut(&str)) -> Result<(), Error> {
             "text/html; charset=utf-8",
             failure_page(
                 "Sorry, the FidesLayer sign-in failed.",
-                "Even good keys stick sometimes. The next try is a fresh one.",
+                "No harm done: it is safe to run the sign-in again.",
                 &err.safe_cause(),
                 "Read the terminal for the details, then try again.",
                 http::run_trace(),
@@ -175,14 +175,20 @@ fn failure_page(
     next: &str,
     trace: Result<&str, getrandom::Error>,
 ) -> String {
+    let has_code = trace.is_ok();
     let trace = http::trace_text(trace, |err| Error::NoRandom(err).safe_cause());
+    let trace_line = if has_code {
+        format!("If it fails again, send this code to support: {trace}")
+    } else {
+        format!("Trace code: {trace}")
+    };
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <title>{heading}</title>\n\
          <h1>{heading}</h1>\n<p>{happy}</p>\n\
-         <p>Cause: {}</p>\n<p>Trace code: {trace}</p>\n\
          <p>Next step: {next}</p>\n\
+         <p>Cause: {}</p>\n<p>{trace_line}</p>\n\
          <script>console.error({});</script>\n",
         html_escape::encode_text(cause),
         js(&format!("{heading} Cause: {cause}; trace code: {trace}"))
@@ -357,6 +363,6 @@ mod tests {
             answer.contains("Finish the sign-in in the browser"),
             "{answer}"
         );
-        assert!(answer.contains("Trace code: "), "{answer}");
+        assert!(answer.contains("send this code to support: "), "{answer}");
     }
 }
