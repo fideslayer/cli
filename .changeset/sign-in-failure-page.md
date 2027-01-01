@@ -2,4 +2,4 @@
 "fideslayer-cli": patch
 ---
 
-A failed sign-in now shows a short page in the browser. The page shows a short cause, a trace code and the next step; the full error stays in the terminal.
+A failed sign-in, or a call to another address during sign-in, now shows a short browser page with the cause, a trace code and the next step; the full error stays in the terminal.

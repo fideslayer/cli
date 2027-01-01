@@ -150,6 +150,11 @@ pub enum Warning {
     /// A call on the callback port could not be read.
     #[error("cannot read a call from the browser ({0}); still waiting for the sign-in")]
     ReadCall(io::Error),
+    /// A call that is not the sign-in callback got a 404 page.
+    #[error(
+        "this port only waits for the sign-in callback; a call to another address got 404; finish the sign-in in the browser"
+    )]
+    NotCallback,
     /// A call that is not the sign-in got no answer.
     #[error(
         "cannot answer a call from the browser ({0}); still waiting; finish the sign-in in the browser"
