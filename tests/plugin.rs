@@ -32,7 +32,10 @@ impl Plugin {
 
     /// Puts a cached binary in place: a script with this body.
     fn cache(&self, body: &str) {
-        let dir = self.home.path().join(".fideslayer/plugin/v0.3.0");
+        let dir = self
+            .home
+            .path()
+            .join(format!(".fideslayer/plugin/v{}", env!("CARGO_PKG_VERSION")));
         std::fs::create_dir_all(&dir).unwrap();
         let bin = dir.join("fideslayer");
         std::fs::write(&bin, format!("#!/bin/sh\n{body}\n")).unwrap();
@@ -164,7 +167,10 @@ fn a_broken_cached_binary_says_how_to_recover() {
     assert!(err.contains("This is our fault"), "{err}");
     assert!(err.contains("Delete the cached binary"), "{err}");
     assert!(
-        err.contains(".fideslayer/plugin/v0.3.0/fideslayer"),
+        err.contains(&format!(
+            ".fideslayer/plugin/v{}/fideslayer",
+            env!("CARGO_PKG_VERSION")
+        )),
         "{err}"
     );
     assert!(err.contains("report it with code 3"), "{err}");
