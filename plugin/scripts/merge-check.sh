@@ -5,7 +5,7 @@
 # `merge-check.sh install` runs at session start and only gets the binary.
 set -u
 
-version=v0.3.2
+version=v0.3.3
 releases=https://github.com/fideslayer/cli/releases/download
 mode=${1:-check}
 input=
