@@ -7,6 +7,50 @@ use std::path::{Path, PathBuf};
 use crate::config::{SIGN_IN_HINT, TOKEN_VAR, sign_in_hint};
 use crate::http;
 
+// Texts of the browser page, most of them also parts of a message: see `safe_cause`.
+const REFUSED: &str = "sign-in was refused";
+const NO_RANDOM: &str = "cannot read random bytes on this computer";
+const BAD_SIGN_IN: &str = "a local file does not hold a sign-in";
+const NOT_JSON: &str = "a local file is not valid JSON";
+const OLD_PROGRAM: &str = "cannot replace the program, and cannot move the old one back";
+const NOT_ACCEPTED: &str = "FidesLayer did not accept the sign-in";
+const SERVER_FAULT: &str = "FidesLayer had a server error";
+pub(crate) const NOT_CALLBACK: &str = "this port only waits for the sign-in callback";
+const OTHER_SIGN_IN: &str = "the browser answer does not belong to this sign-in";
+const NOT_CONFIRMED: &str = "the browser did not confirm the sign-in";
+const INCOMPLETE: &str = "FidesLayer's answer was not complete";
+const UNREADABLE: &str = "cannot read FidesLayer's answer";
+const BAD_ANSWER: &str = "FidesLayer's answer is not valid JSON";
+const NOT_RENEWED: &str = "cannot renew the sign-in";
+const NO_REASON: &str = "FidesLayer gave no reason";
+
+/// What a file operation tried to do.
+#[derive(Debug, Clone, Copy)]
+pub enum FileAction {
+    Read,
+    Create,
+    WriteIn,
+    Write,
+    SetMode,
+    Replace,
+    Lock,
+}
+
+impl FileAction {
+    /// It names the kind of target, never the path.
+    fn cause(self) -> &'static str {
+        match self {
+            Self::Read => "cannot read a local file",
+            Self::Create => "cannot create a local file or folder",
+            Self::WriteIn => "cannot write in a local folder",
+            Self::Write => "cannot write a local file",
+            Self::SetMode => "cannot set the mode of a local file",
+            Self::Replace => "cannot replace a local file",
+            Self::Lock => "cannot lock a local file",
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0} is not set; set it to your home folder")]
@@ -20,21 +64,26 @@ pub enum Error {
     SignedOut(&'static str),
     #[error("sign-in expired, {0}")]
     SignInExpired(&'static str),
-    #[error("cannot renew the sign-in (HTTP {status}); try again in a minute")]
+    #[error("{not_renewed} (HTTP {status}); try again in a minute", not_renewed = NOT_RENEWED)]
     RenewFailed { status: u16 },
     /// Holds no source: it could quote a token.
-    #[error("{} does not hold a sign-in, {hint}", path.display())]
+    #[error("{bad} ({}), {hint}", path.display(), bad = BAD_SIGN_IN)]
     BadSignIn { path: PathBuf, hint: &'static str },
-    #[error("cannot {action} {}; check your rights to it and the free disk space", path.display())]
+    #[error(
+        "{} ({}); check your rights to it and the free disk space",
+        .action.cause(),
+        path.display()
+    )]
     File {
-        action: &'static str,
+        action: FileAction,
         path: PathBuf,
         source: io::Error,
     },
     #[error(
-        "cannot replace the program, and cannot move the old one back ({restore}); rename {} to {}, then try again",
+        "{old_program} ({restore}); rename {} to {}, then try again",
         old.display(),
-        dst.display()
+        dst.display(),
+        old_program = OLD_PROGRAM
     )]
     OldProgram {
         old: PathBuf,
@@ -42,7 +91,7 @@ pub enum Error {
         restore: io::Error,
         source: io::Error,
     },
-    #[error("{} is not valid JSON; fix it, then try again", path.display())]
+    #[error("{not_json} ({}); fix it, then try again", path.display(), not_json = NOT_JSON)]
     FileNotJson {
         path: PathBuf,
         source: serde_json::Error,
@@ -61,7 +110,7 @@ pub enum Error {
         /// Empty, or ": " and the server's text.
         detail: String,
     },
-    #[error("the sign-in answer has no {0}; try again in a minute")]
+    #[error("{incomplete}: no {0}; try again in a minute", incomplete = INCOMPLETE)]
     MissingInAnswer(&'static str),
     #[error("the sign-in address is not valid; try again in a minute")]
     BadSignInAddress(#[source] url::ParseError),
@@ -69,13 +118,17 @@ pub enum Error {
     Callback(#[source] io::Error),
     #[error("sign-in timed out, {}", SIGN_IN_HINT)]
     SignInTimedOut,
-    #[error("sign-in was refused ({0}), {hint}", hint = SIGN_IN_HINT)]
+    #[error("{refused} ({0}), {hint}", refused = REFUSED, hint = SIGN_IN_HINT)]
     SignInRefused(String),
-    #[error("sign-in state did not match, {}", SIGN_IN_HINT)]
+    #[error("{other}: sign-in state did not match, {hint}", other = OTHER_SIGN_IN, hint = SIGN_IN_HINT)]
     StateMismatch,
-    #[error("sign-in returned no authorization code, {}", SIGN_IN_HINT)]
+    #[error(
+        "{not_confirmed}: no authorization code, {hint}",
+        not_confirmed = NOT_CONFIRMED,
+        hint = SIGN_IN_HINT
+    )]
     NoCode,
-    #[error("cannot read random bytes ({0}); try again")]
+    #[error("{no_random} ({0}); try again", no_random = NO_RANDOM)]
     NoRandom(getrandom::Error),
     #[error("the sign-in token is damaged, {}", sign_in_hint())]
     BadRequest(#[source] ureq::http::Error),
@@ -85,9 +138,9 @@ pub enum Error {
     Unreachable(#[source] ureq::Error),
     #[error("the call to FidesLayer failed; try again in a minute")]
     CallFailed(#[source] ureq::Error),
-    #[error("cannot read FidesLayer's answer (HTTP {status}); try again")]
+    #[error("{unreadable} (HTTP {status}); try again", unreadable = UNREADABLE)]
     ReadAnswer { status: u16, source: ureq::Error },
-    #[error("FidesLayer's answer (HTTP {status}) is not valid JSON; try again in a minute")]
+    #[error("{bad} (HTTP {status}); try again in a minute", bad = BAD_ANSWER)]
     AnswerNotJson {
         status: u16,
         source: serde_json::Error,
@@ -107,7 +160,7 @@ pub enum Error {
         trace_id: Option<String>,
     },
     /// The API answered with an error status and no reason in its answer.
-    #[error("{0}: FidesLayer gave no reason; try again in a minute")]
+    #[error("{0}: {no_reason}; try again in a minute", no_reason = NO_REASON)]
     ApiNoReason(ureq::http::StatusCode),
 }
 
@@ -129,6 +182,12 @@ pub enum Warning {
     /// A call on the callback port could not be read.
     #[error("cannot read a call from the browser ({0}); still waiting for the sign-in")]
     ReadCall(io::Error),
+    /// A call that is not the sign-in callback got a 404 page.
+    #[error(
+        "{not_callback}; a call to another address got 404; finish the sign-in in the browser",
+        not_callback = NOT_CALLBACK
+    )]
+    NotCallback,
     /// A call that is not the sign-in got no answer.
     #[error(
         "cannot answer a call from the browser ({0}); still waiting; finish the sign-in in the browser"
@@ -162,13 +221,53 @@ pub fn warn(warning: Warning) {
 }
 
 impl Error {
-    /// For `map_err` on a file operation: `action` completes "cannot ...".
-    pub fn file(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Self {
+    /// For `map_err` on a file operation.
+    pub fn file(action: FileAction, path: &Path) -> impl FnOnce(io::Error) -> Self {
         let path = path.to_owned();
         move |source| Self::File {
             action,
             path,
             source,
+        }
+    }
+
+    /// A short cause for the browser page, in plain words. It holds no source,
+    /// no path, no OS text, no server text and no HTTP status.
+    pub(crate) fn safe_cause(&self) -> String {
+        match self {
+            Self::SignInHttp { status: 500.., .. } => SERVER_FAULT.to_owned(),
+            Self::SignInHttp { .. } => NOT_ACCEPTED.to_owned(),
+            Self::StateMismatch => OTHER_SIGN_IN.to_owned(),
+            Self::NoCode => NOT_CONFIRMED.to_owned(),
+            Self::MissingInAnswer(_) => INCOMPLETE.to_owned(),
+            Self::ReadAnswer { .. } => UNREADABLE.to_owned(),
+            Self::AnswerNotJson { .. } => BAD_ANSWER.to_owned(),
+            Self::RenewFailed { .. } => NOT_RENEWED.to_owned(),
+            Self::ApiNoReason(_) => NO_REASON.to_owned(),
+            Self::SignInRefused(_) => REFUSED.to_owned(),
+            Self::File { action, .. } => action.cause().to_owned(),
+            Self::BadSignIn { .. } => BAD_SIGN_IN.to_owned(),
+            Self::FileNotJson { .. } => NOT_JSON.to_owned(),
+            Self::NoRandom(_) => NO_RANDOM.to_owned(),
+            Self::OldProgram { .. } => OLD_PROGRAM.to_owned(),
+            Self::Api { .. } => "a request to FidesLayer failed".to_owned(),
+            // The message of each of these is safe as it is.
+            Self::NoHome(_)
+            | Self::NoProgramPath(_)
+            | Self::TokenNotText
+            | Self::SignedOut(_)
+            | Self::SignInExpired(_)
+            | Self::BadSignInAddress(_)
+            | Self::BadSettings { .. }
+            | Self::Callback(_)
+            | Self::SignInTimedOut
+            | Self::BadRequest(_)
+            | Self::TimedOut(_)
+            | Self::Unreachable(_)
+            | Self::CallFailed(_)
+            | Self::CopyAnswer(_)
+            | Self::BadId
+            | Self::BodyNotJson(_) => self.to_string(),
         }
     }
 }
@@ -195,6 +294,84 @@ mod tests {
 
     fn io() -> io::Error {
         io::Error::other("busy")
+    }
+
+    #[test]
+    fn a_file_cause_names_the_target_without_the_path() {
+        // A real failed write: the folder does not exist.
+        let gone = std::env::temp_dir().join(format!("fideslayer-gone-{}", std::process::id()));
+        let err = std::fs::write(gone.join("auth.json"), b"x")
+            .map_err(Error::file(FileAction::WriteIn, &gone))
+            .unwrap_err();
+        assert_eq!(err.safe_cause(), "cannot write in a local folder");
+        assert!(
+            err.to_string().contains(&gone.display().to_string()),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn the_file_errors_have_their_own_causes() {
+        let path: PathBuf = "auth.json".into();
+        let not_json = Error::FileNotJson {
+            path: path.clone(),
+            source: serde_json::from_str::<u8>("x").unwrap_err(),
+        };
+        assert_eq!(not_json.safe_cause(), "a local file is not valid JSON");
+        let bad = Error::BadSignIn {
+            path,
+            hint: "log in again",
+        };
+        assert_eq!(bad.safe_cause(), "a local file does not hold a sign-in");
+        let old = Error::OldProgram {
+            old: "fideslayer.exe.old".into(),
+            dst: "fideslayer.exe".into(),
+            restore: io(),
+            source: io(),
+        };
+        assert_eq!(
+            old.safe_cause(),
+            "cannot replace the program, and cannot move the old one back"
+        );
+    }
+
+    #[test]
+    fn a_server_fault_has_its_own_cause() {
+        let cause = |status| {
+            let step = "token exchange";
+            let detail = String::new();
+            Error::SignInHttp {
+                step,
+                status,
+                detail,
+            }
+            .safe_cause()
+        };
+        assert_eq!(cause(500), "FidesLayer had a server error");
+        assert_eq!(cause(503), "FidesLayer had a server error");
+        assert_eq!(cause(400), "FidesLayer did not accept the sign-in");
+    }
+
+    #[test]
+    fn a_sign_in_status_message_names_the_step_only() {
+        let err = Error::SignInHttp {
+            step: "client registration",
+            status: 503,
+            detail: String::new(),
+        };
+        assert_eq!(
+            err.to_string(),
+            "client registration returned HTTP 503; try again in a minute"
+        );
+    }
+
+    #[test]
+    fn no_random_has_the_plain_cause() {
+        let err = Error::NoRandom(getrandom::Error::UNSUPPORTED);
+        assert_eq!(
+            err.safe_cause(),
+            "cannot read random bytes on this computer"
+        );
     }
 
     #[test]
