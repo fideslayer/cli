@@ -294,6 +294,7 @@ fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &str) -> io::
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::FileAction;
 
     #[test]
     fn an_unreadable_connection_does_not_end_the_wait() {
@@ -324,7 +325,7 @@ mod tests {
         assert!(!page.contains("</script><b>"), "{page}");
         assert!(page.contains(trace), "{page}");
         let file = Error::File {
-            action: "write in",
+            action: FileAction::WriteIn,
             path: "/secret/dir/auth.json".into(),
             source: io::Error::other("disk"),
         };

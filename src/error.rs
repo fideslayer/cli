@@ -23,12 +23,30 @@ const BAD_ANSWER: &str = "FidesLayer's answer is not valid JSON";
 const NOT_RENEWED: &str = "cannot renew the sign-in";
 const NO_REASON: &str = "FidesLayer gave no reason";
 
-/// The cause of a file error. It names the kind of target, never the path.
-fn file_cause(action: &str) -> String {
-    match action {
-        "write in" => "cannot write in a local folder".to_owned(),
-        "create" => "cannot create a local file or folder".to_owned(),
-        _ => format!("cannot {action} a local file"),
+/// What a file operation tried to do.
+#[derive(Debug, Clone, Copy)]
+pub enum FileAction {
+    Read,
+    Create,
+    WriteIn,
+    Write,
+    SetMode,
+    Replace,
+    Lock,
+}
+
+impl FileAction {
+    /// It names the kind of target, never the path.
+    fn cause(self) -> &'static str {
+        match self {
+            Self::Read => "cannot read a local file",
+            Self::Create => "cannot create a local file or folder",
+            Self::WriteIn => "cannot write in a local folder",
+            Self::Write => "cannot write a local file",
+            Self::SetMode => "cannot set the mode of a local file",
+            Self::Replace => "cannot replace a local file",
+            Self::Lock => "cannot lock a local file",
+        }
     }
 }
 
@@ -52,11 +70,11 @@ pub enum Error {
     BadSignIn { path: PathBuf, hint: &'static str },
     #[error(
         "{} ({}); check your rights to it and the free disk space",
-        file_cause(.action),
+        .action.cause(),
         path.display()
     )]
     File {
-        action: &'static str,
+        action: FileAction,
         path: PathBuf,
         source: io::Error,
     },
@@ -204,8 +222,8 @@ pub fn warn(warning: Warning) {
 }
 
 impl Error {
-    /// For `map_err` on a file operation: `action` completes "cannot ...".
-    pub fn file(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Self {
+    /// For `map_err` on a file operation.
+    pub fn file(action: FileAction, path: &Path) -> impl FnOnce(io::Error) -> Self {
         let path = path.to_owned();
         move |source| Self::File {
             action,
@@ -228,7 +246,7 @@ impl Error {
             Self::RenewFailed { .. } => NOT_RENEWED.to_owned(),
             Self::ApiNoReason(_) => NO_REASON.to_owned(),
             Self::SignInRefused(_) => REFUSED.to_owned(),
-            Self::File { action, .. } => file_cause(action),
+            Self::File { action, .. } => action.cause().to_owned(),
             Self::BadSignIn { .. } => BAD_SIGN_IN.to_owned(),
             Self::FileNotJson { .. } => NOT_JSON.to_owned(),
             Self::NoRandom(_) => NO_RANDOM.to_owned(),
@@ -284,7 +302,7 @@ mod tests {
         // A real failed write: the folder does not exist.
         let gone = std::env::temp_dir().join(format!("fideslayer-gone-{}", std::process::id()));
         let err = std::fs::write(gone.join("auth.json"), b"x")
-            .map_err(Error::file("write in", &gone))
+            .map_err(Error::file(FileAction::WriteIn, &gone))
             .unwrap_err();
         assert_eq!(err.safe_cause(), "cannot write in a local folder");
         assert!(
